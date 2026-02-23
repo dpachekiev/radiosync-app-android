@@ -10,9 +10,11 @@ import android.widget.Button
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.Timeline
 
 // Modelo de datos para las fuentes
 data class AudioSource(val name: String, val url: String) {
@@ -26,16 +28,36 @@ class MainActivity : AppCompatActivity() {
     private val MAX_DELAY_MS: Long = 30000L // 30 segundos máximo
     private val STEP_MS: Long = 500L        // Saltos de 0.5 segundos
 
+    private val DEFAULT_DELAY_MS: Long = 5000L // 5 segundos
+
     private lateinit var player: ExoPlayer
     private lateinit var statusText: TextView
     private lateinit var btnPlay: Button
     private lateinit var btnMinus: Button
     private lateinit var btnPlus: Button
     private lateinit var delayLabel: TextView
+    private lateinit var delayLabel1: TextView
     private lateinit var sourceSpinner: Spinner
     private var selectedSourceUrl: String = ""
 
+    private var liveEdgeAvailable = false
+    private var targetDelayMs = 4500L   // o el valor que elijas
+
     private val handler = Handler(Looper.getMainLooper())
+
+    private val updateLiveOffsetRunnable = object : Runnable {
+        override fun run() {
+            if (player.isPlaying && player.isCurrentMediaItemLive) {
+                val liveOffset = player.currentLiveOffset
+                if (liveOffset != C.TIME_UNSET) {
+                    delayLabel1.text = String.format("%.1fs", liveOffset / 1000.0)
+                } else {
+                    delayLabel1.text = "..."
+                }
+            }
+            handler.postDelayed(this, 1000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,11 +70,12 @@ class MainActivity : AppCompatActivity() {
         btnMinus = findViewById(R.id.btnMinus)
         btnPlus = findViewById(R.id.btnPlus)
         delayLabel = findViewById(R.id.delayLabel)
+        delayLabel1 = findViewById(R.id.delayLabel1)
 
         // 2. Configurar Fuentes de Audio
         val sources = listOf(
             AudioSource("Prueba (MP3)", "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"),
-            AudioSource("La Red AM 910", "https://playerservices.streamtheworld.com/api/livestream-redirect/LA_RED_AM910AAC.aac"),
+            AudioSource("La Red AM 910", "http://10.0.2.2:8000/streams/radio1/index.m3u8"),
             AudioSource("Mitre AM 790", "https://playerservices.streamtheworld.com/api/livestream-redirect/AM790_56AAC.aac"),
             AudioSource("Continental AM 590", "https://radio.garden/api/ara/content/listen/tiyNem2X/channel.mp3?1770490907342")
         )
@@ -66,18 +89,42 @@ class MainActivity : AppCompatActivity() {
 
         // 4. Listener de Estados y Errores
         player.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) { updateStatus() }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                updateStatus()
+                checkLiveEdge()   // 👈 importante
+            }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 updateStatus()
                 btnPlay.text = if (isPlaying) "PAUSE" else "PLAY"
+
+                if (isPlaying) {
+                    handler.post(updateLiveOffsetRunnable)
+                    checkLiveEdge()   // 👈 importante
+                } else {
+                    handler.removeCallbacks(updateLiveOffsetRunnable)
+                    delayLabel1.text = "0.0s"
+                    liveEdgeAvailable = false   // 👈 reset al pausar
+                }
+            }
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (
+                    events.contains(Player.EVENT_TIMELINE_CHANGED) ||
+                    events.contains(Player.EVENT_POSITION_DISCONTINUITY)
+                ) {
+                    checkLiveEdge()   // 👈 clave
+                }
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 statusText.text = "Error: ${error.errorCodeName}"
                 btnPlay.text = "REINTENTAR"
+                liveEdgeAvailable = false
             }
         })
+
 
         // 5. Listener del Spinner
         sourceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -135,7 +182,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun prepareNewSource(url: String) {
         selectedSourceUrl = url
-        currentDelayMs = 0L // Al cambiar de fuente, volvemos al tiempo real
+        currentDelayMs = DEFAULT_DELAY_MS // Al cambiar de fuente, se carga el delay por default
         updateSyncUI()
 
         player.stop()
@@ -145,6 +192,7 @@ class MainActivity : AppCompatActivity() {
         player.setMediaItem(mediaItem)
         player.playWhenReady = true
         player.prepare()
+        applyDelay(currentDelayMs)
 
         statusText.text = "Cargando..."
     }
@@ -159,31 +207,40 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun checkLiveEdge() {
+        if (liveEdgeAvailable) return
+        if (!player.isCurrentMediaItemLive) return
+        if (player.playbackState != Player.STATE_READY) return
+
+        val offset = player.currentLiveOffset
+        if (offset == null || offset == C.TIME_UNSET) return
+
+        // 🎉 LIVE-EDGE DETECTADO
+        liveEdgeAvailable = true
+
+        delayLabel1.text = "Live edge listo (${offset / 1000.0}s)"
+
+        // Aplicar automáticamente el delay deseado
+        applyDelay(targetDelayMs)
+    }
+
+
     private fun applyDelay(delayMs: Long) {
-        handler.removeCallbacksAndMessages(null) // Limpiar ejecuciones pendientes
+        currentDelayMs = delayMs
 
-        if (delayMs == 0L) {
-            prepareNewSource(selectedSourceUrl)
-            return
-        }
+        if (player.isCurrentMediaItemLive) {
 
-        if (player.isCurrentMediaItemSeekable && player.contentDuration > delayMs) {
-            val targetPosition = player.contentDuration - delayMs
-            player.seekTo(targetPosition.coerceAtLeast(0))
-            statusText.text = "Sincronizado a -${delayMs/1000.0}s"
+            val liveOffset = player.currentLiveOffset ?: return
+
+            val adjustment = delayMs - liveOffset
+
+            val newPosition = player.currentPosition - adjustment
+
+            player.seekTo(newPosition)
+
+            statusText.text = "Delay fijo: ${delayMs / 1000.0}s"
         } else {
-            // Técnica de pausa programada para streams que no permiten seek
-            player.stop()
-            player.clearMediaItems()
-            statusText.text = "Sincronizando (${delayMs / 1000.0}s)..."
-
-            val mediaItem = MediaItem.fromUri(selectedSourceUrl)
-            player.setMediaItem(mediaItem)
-
-            handler.postDelayed({
-                player.prepare()
-                player.play()
-            }, delayMs)
+            statusText.text = "Stream no live"
         }
     }
 
