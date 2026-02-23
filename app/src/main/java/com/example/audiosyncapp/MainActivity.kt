@@ -24,7 +24,9 @@ data class AudioSource(val name: String, val url: String) {
 class MainActivity : AppCompatActivity() {
 
     // Configuración de Sincronización
-
+    private val SERVER_IP: String = "192.168.242.178" // IP PC en rlink
+    // private val SERVER_IP: String = "10.0.2.2" // LocalHost
+    //private val SERVER_IP: String = "192.168.242.178" // IP PC en Coqui
     private val DEFAULT_DELAY_MS: Long = 5000L
     private val MAX_DELAY_MS: Long = 10000L
     private val STEP_MS: Long = 500L
@@ -90,9 +92,10 @@ class MainActivity : AppCompatActivity() {
         // 2. Configurar Fuentes de Audio
         val sources = listOf(
             AudioSource("Prueba (MP3)", "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"),
-            AudioSource("La Red AM 910", "http://10.0.2.2:8000/streams/radio1/index.m3u8"),
-            AudioSource("Mitre AM 790", "https://playerservices.streamtheworld.com/api/livestream-redirect/AM790_56AAC.aac"),
-            AudioSource("Continental AM 590", "https://radio.garden/api/ara/content/listen/tiyNem2X/channel.mp3?1770490907342")
+            AudioSource("La Red AM 910 local", "http://10.0.2.2:8000/streams/radio1/index.m3u8"),
+            AudioSource("La Red AM 910 red", "http://$SERVER_IP:8000/streams/radio1/index.m3u8"),
+            AudioSource("Mitre AM 790", "http://$SERVER_IP:8000/streams/radio2/index.m3u8"),
+            AudioSource("Continental AM 590", "http://$SERVER_IP:8000/streams/radio3/index.m3u8")
         )
 
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, sources)
