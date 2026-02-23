@@ -13,6 +13,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
 
 // Modelo de datos para las fuentes
@@ -39,6 +40,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sourceSpinner: Spinner
     private var selectedSourceUrl: String = ""
 
+    // Debug Views
+    private lateinit var tvLiveWindow: TextView
+    private lateinit var tvDefaultPosition: TextView
+    private lateinit var tvPlaybackPosition: TextView
+    private lateinit var tvBufferedPosition: TextView
+    private lateinit var tvSeekableRange: TextView
+
     private val handler = Handler(Looper.getMainLooper())
 
     private val updateLiveOffsetRunnable = object : Runnable {
@@ -53,6 +61,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     delayLabel1.text = "..."
                 }
+                updateDebugInfo()
             }
             handler.postDelayed(this, 1000)
         }
@@ -70,6 +79,13 @@ class MainActivity : AppCompatActivity() {
         btnPlus = findViewById(R.id.btnPlus)
         delayLabel = findViewById(R.id.delayLabel)
         delayLabel1 = findViewById(R.id.delayLabel1)
+
+        // Debug Views
+        tvLiveWindow = findViewById(R.id.tvLiveWindow)
+        tvDefaultPosition = findViewById(R.id.tvDefaultPosition)
+        tvPlaybackPosition = findViewById(R.id.tvPlaybackPosition)
+        tvBufferedPosition = findViewById(R.id.tvBufferedPosition)
+        tvSeekableRange = findViewById(R.id.tvSeekableRange)
 
         // 2. Configurar Fuentes de Audio
         val sources = listOf(
@@ -252,6 +268,27 @@ class MainActivity : AppCompatActivity() {
             Player.STATE_READY -> if (player.isPlaying) "Estado: Reproduciendo" else "Estado: Pausado"
             else -> "Estado: Desconocido"
         }
+    }
+
+    private fun updateDebugInfo() {
+        if (player.currentTimeline.isEmpty) return
+
+        val window = Timeline.Window()
+        player.currentTimeline.getWindow(player.currentMediaItemIndex, window)
+
+        tvLiveWindow.text = String.format("Live Window: %.1fs", window.durationUs / 1_000_000.0)
+        tvDefaultPosition.text = String.format("Posición Default: %dms", window.defaultPositionMs)
+        tvPlaybackPosition.text = String.format("Posición Playback: %dms", player.currentPosition)
+        tvBufferedPosition.text = String.format("Posición Buffered: %dms", player.bufferedPosition)
+
+        val seekableRange = if (window.isSeekable) {
+            val start = 0
+            val end = window.durationMs
+            String.format("[%d, %d]ms", start, end)
+        } else {
+            "No seekable"
+        }
+        tvSeekableRange.text = "Rango Seekable: $seekableRange"
     }
 
     override fun onDestroy() {
