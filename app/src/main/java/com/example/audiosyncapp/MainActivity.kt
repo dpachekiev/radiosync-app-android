@@ -3,6 +3,7 @@ package com.example.audiosyncapp
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -15,18 +16,23 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+import kotlin.concurrent.thread
 
 // Modelo de datos para las fuentes
-data class AudioSource(val name: String, val url: String) {
+data class AudioSource(val id: String, val name: String, val url: String, val playlistUrl: String, val active: Boolean) {
     override fun toString(): String = name
 }
 
 class MainActivity : AppCompatActivity() {
 
     // Configuración de Sincronización
-    private val SERVER_IP: String = "192.168.242.178" // IP PC en rlink
-    // private val SERVER_IP: String = "10.0.2.2" // LocalHost
-    //private val SERVER_IP: String = "192.168.242.178" // IP PC en Coqui
+    private val SERVER_URL: String = "cargomeet.com"
+    private val SERVER_IP: String = "35.223.183.63"
+    private val SERVER_PORT: Int = 8122
     private val DEFAULT_DELAY_MS: Long = 5000L
     private val MAX_DELAY_MS: Long = 10000L
     private val STEP_MS: Long = 500L
@@ -38,7 +44,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnMinus: Button
     private lateinit var btnPlus: Button
     private lateinit var delayLabel: TextView
-    private lateinit var delayLabel1: TextView
     private lateinit var sourceSpinner: Spinner
     private var selectedSourceUrl: String = ""
 
@@ -56,12 +61,9 @@ class MainActivity : AppCompatActivity() {
             if (player.isPlaying && player.isCurrentMediaItemLive) {
                 val liveOffset = player.currentLiveOffset
                 if (liveOffset != C.TIME_UNSET) {
-                    delayLabel1.text = String.format("%.1fs", liveOffset / 1000.0)
                     // Sincronizamos currentDelayMs con la realidad para los botones
                     currentDelayMs = liveOffset
                     updateSyncUI()
-                } else {
-                    delayLabel1.text = "..."
                 }
                 updateDebugInfo()
             }
@@ -80,7 +82,6 @@ class MainActivity : AppCompatActivity() {
         btnMinus = findViewById(R.id.btnMinus)
         btnPlus = findViewById(R.id.btnPlus)
         delayLabel = findViewById(R.id.delayLabel)
-        delayLabel1 = findViewById(R.id.delayLabel1)
 
         // Debug Views
         tvLiveWindow = findViewById(R.id.tvLiveWindow)
@@ -89,18 +90,8 @@ class MainActivity : AppCompatActivity() {
         tvBufferedPosition = findViewById(R.id.tvBufferedPosition)
         tvSeekableRange = findViewById(R.id.tvSeekableRange)
 
-        // 2. Configurar Fuentes de Audio
-        val sources = listOf(
-            AudioSource("Prueba (MP3)", "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"),
-            AudioSource("La Red AM 910 local", "http://10.0.2.2:8000/streams/radio1/index.m3u8"),
-            AudioSource("La Red AM 910 red", "http://$SERVER_IP:8000/streams/radio1/index.m3u8"),
-            AudioSource("Mitre AM 790", "http://$SERVER_IP:8000/streams/radio2/index.m3u8"),
-            AudioSource("Continental AM 590", "http://$SERVER_IP:8000/streams/radio3/index.m3u8")
-        )
-
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, sources)
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        sourceSpinner.adapter = adapter
+        // 2. Cargar Fuentes de Audio desde el Servidor
+        fetchSources()
 
         // 3. Inicializar Player
         player = ExoPlayer.Builder(this).build()
@@ -117,7 +108,6 @@ class MainActivity : AppCompatActivity() {
                     handler.post(updateLiveOffsetRunnable)
                 } else {
                     handler.removeCallbacks(updateLiveOffsetRunnable)
-                    delayLabel1.text = "0.0s"
                 }
             }
 
@@ -140,98 +130,128 @@ class MainActivity : AppCompatActivity() {
 
         // 6. Lógica del Botón Play
         btnPlay.setOnClickListener {
-            val selectedSource = sourceSpinner.selectedItem as AudioSource
-            if (player.playbackState == Player.STATE_IDLE || selectedSourceUrl != selectedSource.url) {
-                prepareNewSource(selectedSource.url)
+            val selectedItem = sourceSpinner.selectedItem
+            if (selectedItem is AudioSource) {
+                if (player.playbackState == Player.STATE_IDLE || selectedSourceUrl != selectedItem.url) {
+                    prepareNewSource(selectedItem.url)
+                } else {
+                    if (player.isPlaying) player.pause() else player.play()
+                }
             } else {
-                if (player.isPlaying) player.pause() else player.play()
+                statusText.text = "Seleccione una fuente"
             }
         }
 
-        // 7. Lógica de Botones de Sincronización (Movimiento relativo)
-        /*
+        // 7. Lógica de Botones de Sincronización
         btnMinus.setOnClickListener {
-            // Atrasar: Mueve la posición de reproducción hacia atrás
-            if (player.isCurrentMediaItemLive) {
-                player.seekTo(player.currentPosition - STEP_MS)
-                statusText.text = "Atrasando 0.5s..."
-            }
-        }
-        */
-
-        btnMinus.setOnClickListener {
-
             if (!player.isCurrentMediaItemLive) return@setOnClickListener
-
             val liveOffset = player.currentLiveOffset ?: return@setOnClickListener
-
-            // Obtener ventana real del timeline
             val timeline = player.currentTimeline
             if (timeline.isEmpty) return@setOnClickListener
-
-            val window = androidx.media3.common.Timeline.Window()
+            val window = Timeline.Window()
             timeline.getWindow(player.currentMediaItemIndex, window)
-
             val maxOffset = window.durationMs.coerceAtLeast(0L)
-
-            // Nuevo offset (más atrás)
-            val newOffset = (liveOffset + STEP_MS)
-                .coerceAtMost(maxOffset - 500L)
-
-            // Calcular live edge real
+            val newOffset = (liveOffset + STEP_MS).coerceAtMost(maxOffset - 500L)
             val liveEdgePosition = player.currentPosition + liveOffset
-
-            // Posición segura dentro de ventana
-            val seekPosition = (liveEdgePosition - newOffset)
-                .coerceIn(0L, window.durationMs)
-
+            val seekPosition = (liveEdgePosition - newOffset).coerceIn(0L, window.durationMs)
             player.seekTo(seekPosition)
         }
 
-        /*
         btnPlus.setOnClickListener {
-            // Adelantar: Mueve la posición de reproducción hacia adelante
-            if (player.isCurrentMediaItemLive) {
-                player.seekTo(player.currentPosition + STEP_MS)
-                statusText.text = "Adelantando 0.5s..."
-            }
-        }
-        */
-
-        btnPlus.setOnClickListener {
-
             if (!player.isCurrentMediaItemLive) return@setOnClickListener
-
             val liveOffset = player.currentLiveOffset ?: return@setOnClickListener
-
             val timeline = player.currentTimeline
             if (timeline.isEmpty) return@setOnClickListener
-
-            val window = androidx.media3.common.Timeline.Window()
+            val window = Timeline.Window()
             timeline.getWindow(player.currentMediaItemIndex, window)
-
-            // Nuevo offset (más cerca del vivo)
-            val newOffset = (liveOffset - STEP_MS)
-                .coerceAtLeast(300L)   // margen mínimo para no pegarse al live edge
-
+            val newOffset = (liveOffset - STEP_MS).coerceAtLeast(300L)
             val liveEdgePosition = player.currentPosition + liveOffset
-
-            val seekPosition = (liveEdgePosition - newOffset)
-                .coerceIn(0L, window.durationMs)
-
+            val seekPosition = (liveEdgePosition - newOffset).coerceIn(0L, window.durationMs)
             player.seekTo(seekPosition)
         }
 
         updateSyncUI()
     }
 
+    private fun fetchSources() {
+        thread {
+            val primaryBaseUrl = "https://$SERVER_URL"
+            val fallbackBaseUrl = "http://$SERVER_IP:$SERVER_PORT"
+
+            Log.d("MainActivity", "Intentando conectar a: $primaryBaseUrl")
+            var success = tryFetch(primaryBaseUrl)
+            
+            if (!success) {
+                Log.w("MainActivity", "Fallo conexión con dominio. Intentando fallback: $fallbackBaseUrl")
+                success = tryFetch(fallbackBaseUrl)
+            }
+
+            if (!success) {
+                runOnUiThread {
+                    statusText.text = "Error: No se pudo conectar a ningún servidor"
+                }
+            }
+        }
+    }
+
+    private fun tryFetch(baseUrl: String): Boolean {
+        return try {
+            val url = URL("$baseUrl/api/sources")
+            val connection = url.openConnection() as HttpURLConnection
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 5000
+            connection.readTimeout = 5000
+            connection.connect()
+
+            if (connection.responseCode == 200) {
+                val text = connection.inputStream.bufferedReader().use { it.readText() }
+                val json = JSONObject(text)
+                val sourcesArray = json.getJSONArray("sources")
+                val sources = mutableListOf<AudioSource>()
+
+                for (i in 0 until sourcesArray.length()) {
+                    val obj = sourcesArray.getJSONObject(i)
+                    val playlistUrl = obj.getString("playlist_url")
+                    
+                    // Si la playlist_url es relativa, usamos el baseUrl que funcionó
+                    val absoluteUrl = if (playlistUrl.startsWith("/")) {
+                        "$baseUrl$playlistUrl"
+                    } else {
+                        playlistUrl
+                    }
+                    
+                    sources.add(
+                        AudioSource(
+                            id = obj.getString("id"),
+                            name = obj.getString("name"),
+                            url = absoluteUrl,
+                            playlistUrl = playlistUrl,
+                            active = obj.getBoolean("active")
+                        )
+                    )
+                    Log.d("TryFetch", "Adding source: $absoluteUrl")
+                }
+
+                runOnUiThread {
+                    val adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, sources)
+                    adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                    sourceSpinner.adapter = adapter
+                    statusText.text = "Fuentes cargadas desde: ${URL(baseUrl).host}"
+                }
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Error conectando a $baseUrl: ${e.message}")
+            false
+        }
+    }
+
     private fun updateSyncUI() {
         delayLabel.text = String.format("%.1fs", currentDelayMs / 1000.0)
-
-        // Límites visuales basados en la ventana de 10s
         btnMinus.isEnabled = currentDelayMs < MAX_DELAY_MS
-        btnPlus.isEnabled = currentDelayMs > 500 // Evitar saltar más allá del live edge
-        
+        btnPlus.isEnabled = currentDelayMs > 500
         btnMinus.alpha = if (btnMinus.isEnabled) 1.0f else 0.5f
         btnPlus.alpha = if (btnPlus.isEnabled) 1.0f else 0.5f
     }
@@ -244,14 +264,13 @@ class MainActivity : AppCompatActivity() {
         player.stop()
         player.clearMediaItems()
 
-        // Configuramos el MediaItem con una ventana de 10s y objetivo de 5s
         val mediaItem = MediaItem.Builder()
             .setUri(url)
             .setLiveConfiguration(
                 MediaItem.LiveConfiguration.Builder()
-                    .setTargetOffsetMs(5000) // Target inicial: 5s
-                    .setMaxOffsetMs(10000)   // Ventana máxima: 10s
-                    .setMinOffsetMs(0)       // Borde en vivo: 0s
+                    .setTargetOffsetMs(5000)
+                    .setMaxOffsetMs(10000)
+                    .setMinOffsetMs(0)
                     .build()
             )
             .build()
@@ -275,22 +294,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateDebugInfo() {
         if (player.currentTimeline.isEmpty) return
-
         val window = Timeline.Window()
         player.currentTimeline.getWindow(player.currentMediaItemIndex, window)
-
         tvLiveWindow.text = String.format("Live Window: %.1fs", window.durationUs / 1_000_000.0)
         tvDefaultPosition.text = String.format("Posición Default: %dms", window.defaultPositionMs)
         tvPlaybackPosition.text = String.format("Posición Playback: %dms", player.currentPosition)
         tvBufferedPosition.text = String.format("Posición Buffered: %dms", player.bufferedPosition)
-
-        val seekableRange = if (window.isSeekable) {
-            val start = 0
-            val end = window.durationMs
-            String.format("[%d, %d]ms", start, end)
-        } else {
-            "No seekable"
-        }
+        val seekableRange = if (window.isSeekable) "[0, ${window.durationMs}]ms" else "No seekable"
         tvSeekableRange.text = "Rango Seekable: $seekableRange"
     }
 

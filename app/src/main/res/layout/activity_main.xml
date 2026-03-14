@@ -14,7 +14,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Audio Sync MVP"
+            android:text="RadioSync"
             android:textAlignment="center"
             android:textSize="24sp"
             android:textStyle="bold"
@@ -37,7 +37,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fuente de Audio"
+                    android:text="Seleccionar Fuente de Audio"
                     android:textStyle="bold"
                     android:textColor="@color/purple_700"
                     android:layout_marginBottom="8dp" />
@@ -94,81 +94,46 @@
                 android:orientation="vertical"
                 android:padding="20dp">
 
-                <RelativeLayout
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Sincronización Manual"
+                    android:textStyle="bold"
+                    android:layout_gravity="center"
+                    android:layout_marginBottom="16dp" />
+
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp">
+                    android:gravity="center"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnMinus"
+                        android:layout_width="60dp"
+                        android:layout_height="60dp"
+                        android:text="-"
+                        android:textSize="24sp"
+                        app:cornerRadius="30dp" />
 
                     <TextView
-                        android:layout_width="wrap_content"
+                        android:id="@+id/delayLabel"
+                        android:layout_width="100dp"
                         android:layout_height="wrap_content"
-                        android:text="Sincronización (Delay)"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/delayLabel1"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_alignParentEnd="true"
                         android:text="0.0s"
-                        android:textColor="@color/purple_700"
-                        android:textStyle="bold" />
-                </RelativeLayout>
+                        android:textAlignment="center"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/purple_700" />
 
-                <androidx.cardview.widget.CardView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:cardCornerRadius="12dp"
-                    app:cardElevation="4dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="20dp">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Sincronización Manual"
-                            android:textStyle="bold"
-                            android:layout_gravity="center"
-                            android:layout_marginBottom="16dp" />
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center"
-                            android:orientation="horizontal">
-
-                            <Button
-                                android:id="@+id/btnMinus"
-                                android:layout_width="60dp"
-                                android:layout_height="60dp"
-                                android:text="-"
-                                android:textSize="24sp"
-                                app:cornerRadius="30dp" />
-
-                            <TextView
-                                android:id="@+id/delayLabel"
-                                android:layout_width="100dp"
-                                android:layout_height="wrap_content"
-                                android:text="0.0s"
-                                android:textAlignment="center"
-                                android:textSize="20sp"
-                                android:textStyle="bold"
-                                android:textColor="@color/purple_700" />
-
-                            <Button
-                                android:id="@+id/btnPlus"
-                                android:layout_width="60dp"
-                                android:layout_height="60dp"
-                                android:text="+"
-                                android:textSize="24sp"
-                                app:cornerRadius="30dp" />
-                        </LinearLayout>
-                    </LinearLayout>
-                </androidx.cardview.widget.CardView>
+                    <Button
+                        android:id="@+id/btnPlus"
+                        android:layout_width="60dp"
+                        android:layout_height="60dp"
+                        android:text="+"
+                        android:textSize="24sp"
+                        app:cornerRadius="30dp" />
+                </LinearLayout>
 
             </LinearLayout>
         </androidx.cardview.widget.CardView>
