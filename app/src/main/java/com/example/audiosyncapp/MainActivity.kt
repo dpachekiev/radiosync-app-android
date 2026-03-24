@@ -1,4 +1,4 @@
-package com.example.audiosyncapp
+package com.radiosync
 
 import android.os.Bundle
 import android.os.Handler
@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvPlaybackPosition: TextView
     private lateinit var tvBufferedPosition: TextView
     private lateinit var tvSeekableRange: TextView
+    private lateinit var tvVersion: TextView
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -82,6 +83,7 @@ class MainActivity : AppCompatActivity() {
         btnMinus = findViewById(R.id.btnMinus)
         btnPlus = findViewById(R.id.btnPlus)
         delayLabel = findViewById(R.id.delayLabel)
+        tvVersion = findViewById(R.id.tvVersion)
 
         // Debug Views
         tvLiveWindow = findViewById(R.id.tvLiveWindow)
@@ -89,6 +91,9 @@ class MainActivity : AppCompatActivity() {
         tvPlaybackPosition = findViewById(R.id.tvPlaybackPosition)
         tvBufferedPosition = findViewById(R.id.tvBufferedPosition)
         tvSeekableRange = findViewById(R.id.tvSeekableRange)
+
+        // Mostrar Versión
+        tvVersion.text = "Versión: ${BuildConfig.VERSION_NAME}"
 
         // 2. Cargar Fuentes de Audio desde el Servidor
         fetchSources()

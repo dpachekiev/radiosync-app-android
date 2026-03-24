@@ -3,15 +3,15 @@ plugins {
 }
 
 android {
-    namespace = "com.example.audiosyncapp"
+    namespace = "com.radiosync"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.audiosyncapp"
+        applicationId = "com.radiosync"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.0.0" // Solo tú, el programador, cambias esto aquí.
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -29,10 +29,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    buildFeatures {
+        buildConfig = true
+    }
 }
 
 dependencies {
-    val media3_version = "1.9.1"
+    val media3_version = "1.5.1"
     implementation("androidx.media3:media3-exoplayer:$media3_version")
     implementation("androidx.media3:media3-exoplayer-hls:$media3_version")
     implementation("androidx.media3:media3-session:$media3_version")

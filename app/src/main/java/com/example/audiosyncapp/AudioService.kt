@@ -1,4 +1,4 @@
-package com.example.audiosyncapp
+package com.radiosync
 
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
