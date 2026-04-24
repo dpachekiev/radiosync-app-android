@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AudioSyncApp"
+rootProject.name = "RadioSync"
 include(":app")
