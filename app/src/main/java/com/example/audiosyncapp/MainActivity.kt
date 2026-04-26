@@ -1,5 +1,6 @@
-package com.radiosync
+package com.example.audiosyncapp
 
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -11,16 +12,23 @@ import android.widget.Button
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
-import kotlin.concurrent.thread
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import com.example.audiosyncapp.data.api.ApiConfig
+import com.example.audiosyncapp.data.api.RetrofitClient
+import com.example.audiosyncapp.data.local.TokenManager
+import com.example.audiosyncapp.data.model.AudioSourceResponse
+import com.example.audiosyncapp.data.repository.AuthRepository
+import com.example.audiosyncapp.ui.auth.OtpActivity
+import com.radiosync.BuildConfig
+import com.radiosync.R
+import kotlinx.coroutines.launch
 
 // Modelo de datos para las fuentes
 data class AudioSource(val id: String, val name: String, val url: String, val playlistUrl: String, val active: Boolean) {
@@ -29,10 +37,9 @@ data class AudioSource(val id: String, val name: String, val url: String, val pl
 
 class MainActivity : AppCompatActivity() {
 
+    private val TAG = "AudioSync"
+
     // Configuración de Sincronización
-    private val SERVER_URL: String = "cargomeet.com"
-    private val SERVER_IP: String = "35.223.183.63"
-    private val SERVER_PORT: Int = 8122
     private val DEFAULT_DELAY_MS: Long = 5000L
     private val MAX_DELAY_MS: Long = 10000L
     private val STEP_MS: Long = 500L
@@ -46,6 +53,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var delayLabel: TextView
     private lateinit var sourceSpinner: Spinner
     private var selectedSourceUrl: String = ""
+
+    private lateinit var tokenManager: TokenManager
+    private lateinit var repository: AuthRepository
 
     // Debug Views
     private lateinit var tvLiveWindow: TextView
@@ -62,7 +72,6 @@ class MainActivity : AppCompatActivity() {
             if (player.isPlaying && player.isCurrentMediaItemLive) {
                 val liveOffset = player.currentLiveOffset
                 if (liveOffset != C.TIME_UNSET) {
-                    // Sincronizamos currentDelayMs con la realidad para los botones
                     currentDelayMs = liveOffset
                     updateSyncUI()
                 }
@@ -76,7 +85,10 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        // 1. Inicializar vistas
+        tokenManager = TokenManager(this)
+        val apiService = RetrofitClient.createAuthenticatedService(tokenManager)
+        repository = AuthRepository(apiService, tokenManager)
+
         statusText = findViewById(R.id.statusText)
         btnPlay = findViewById(R.id.btnPlayPause)
         sourceSpinner = findViewById(R.id.sourceSpinner)
@@ -85,72 +97,85 @@ class MainActivity : AppCompatActivity() {
         delayLabel = findViewById(R.id.delayLabel)
         tvVersion = findViewById(R.id.tvVersion)
 
-        // Debug Views
         tvLiveWindow = findViewById(R.id.tvLiveWindow)
         tvDefaultPosition = findViewById(R.id.tvDefaultPosition)
         tvPlaybackPosition = findViewById(R.id.tvPlaybackPosition)
         tvBufferedPosition = findViewById(R.id.tvBufferedPosition)
         tvSeekableRange = findViewById(R.id.tvSeekableRange)
 
-        // Mostrar Versión
         tvVersion.text = "Versión: ${BuildConfig.VERSION_NAME}"
 
-        // 2. Cargar Fuentes de Audio desde el Servidor
-        fetchSources()
+        refreshSourcesAndPlay(playFirst = false)
 
-        // 3. Inicializar Player
-        player = ExoPlayer.Builder(this).build()
+        // 3. Inicializar Player con soporte para Headers de Autenticación
+        val accessToken = tokenManager.getAccessToken()
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+        
+        if (accessToken != null) {
+            httpDataSourceFactory.setDefaultRequestProperties(mapOf("Authorization" to "Bearer $accessToken"))
+            Log.d(TAG, "ExoPlayer inicializado con Token de acceso")
+        } else {
+            Log.w(TAG, "ExoPlayer inicializado SIN Token de acceso")
+        }
 
-        // 4. Listener de Estados y Errores
+        val hlsMediaSourceFactory = HlsMediaSource.Factory(httpDataSourceFactory)
+
+        player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(hlsMediaSourceFactory)
+            .build()
+
         player.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) { updateStatus() }
+            override fun onPlaybackStateChanged(state: Int) { 
+                Log.d(TAG, "Player State Changed: $state")
+                updateStatus() 
+            }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 updateStatus()
                 btnPlay.text = if (isPlaying) "PAUSE" else "PLAY"
-
-                if (isPlaying) {
-                    handler.post(updateLiveOffsetRunnable)
-                } else {
-                    handler.removeCallbacks(updateLiveOffsetRunnable)
-                }
+                if (isPlaying) handler.post(updateLiveOffsetRunnable) else handler.removeCallbacks(updateLiveOffsetRunnable)
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                Log.e(TAG, "Player Error: ${error.message}", error)
                 statusText.text = "Error: ${error.errorCodeName}"
                 btnPlay.text = "REINTENTAR"
             }
         })
 
-        // 5. Listener del Spinner
         sourceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                val selectedSource = sourceSpinner.selectedItem as AudioSource
-                if (selectedSourceUrl.isNotEmpty() && selectedSourceUrl != selectedSource.url) {
-                    prepareNewSource(selectedSource.url)
+                val selectedSource = sourceSpinner.selectedItem as? AudioSource
+                selectedSource?.let {
+                    Log.d(TAG, "Spinner onItemSelected: ${it.name}, URL: ${it.url}")
+                    if (selectedSourceUrl != it.url) {
+                        prepareNewSource(it.url)
+                    }
                 }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        // 6. Lógica del Botón Play
         btnPlay.setOnClickListener {
             val selectedItem = sourceSpinner.selectedItem
             if (selectedItem is AudioSource) {
+                Log.d(TAG, "Play Clicked. Current URL: $selectedSourceUrl, Target URL: ${selectedItem.url}")
                 if (player.playbackState == Player.STATE_IDLE || selectedSourceUrl != selectedItem.url) {
                     prepareNewSource(selectedItem.url)
                 } else {
                     if (player.isPlaying) player.pause() else player.play()
                 }
             } else {
-                statusText.text = "Seleccione una fuente"
+                statusText.text = "Cargando fuentes..."
+                refreshSourcesAndPlay()
             }
         }
 
-        // 7. Lógica de Botones de Sincronización
         btnMinus.setOnClickListener {
             if (!player.isCurrentMediaItemLive) return@setOnClickListener
-            val liveOffset = player.currentLiveOffset ?: return@setOnClickListener
+            val liveOffset = player.currentLiveOffset
+            if (liveOffset == C.TIME_UNSET) return@setOnClickListener
             val timeline = player.currentTimeline
             if (timeline.isEmpty) return@setOnClickListener
             val window = Timeline.Window()
@@ -164,7 +189,8 @@ class MainActivity : AppCompatActivity() {
 
         btnPlus.setOnClickListener {
             if (!player.isCurrentMediaItemLive) return@setOnClickListener
-            val liveOffset = player.currentLiveOffset ?: return@setOnClickListener
+            val liveOffset = player.currentLiveOffset
+            if (liveOffset == C.TIME_UNSET) return@setOnClickListener
             val timeline = player.currentTimeline
             if (timeline.isEmpty) return@setOnClickListener
             val window = Timeline.Window()
@@ -178,79 +204,47 @@ class MainActivity : AppCompatActivity() {
         updateSyncUI()
     }
 
-    private fun fetchSources() {
-        thread {
-            val primaryBaseUrl = "https://$SERVER_URL"
-            val fallbackBaseUrl = "http://$SERVER_IP:$SERVER_PORT"
-
-            Log.d("MainActivity", "Intentando conectar a: $primaryBaseUrl")
-            var success = tryFetch(primaryBaseUrl)
-            
-            if (!success) {
-                Log.w("MainActivity", "Fallo conexión con dominio. Intentando fallback: $fallbackBaseUrl")
-                success = tryFetch(fallbackBaseUrl)
-            }
-
-            if (!success) {
-                runOnUiThread {
-                    statusText.text = "Error: No se pudo conectar a ningún servidor"
+    private fun refreshSourcesAndPlay(playFirst: Boolean = true) {
+        lifecycleScope.launch {
+            val result = repository.getSourcesAvailable()
+            result.onSuccess { response ->
+                val streams = response.streams
+                if (streams.isNullOrEmpty()) {
+                    statusText.text = "no hay fuentes de audio disponibles"
+                } else {
+                    updateSpinner(streams)
+                    if (playFirst) {
+                        handler.postDelayed({
+                            val firstSource = sourceSpinner.selectedItem as? AudioSource
+                            firstSource?.let { prepareNewSource(it.url) }
+                        }, 500)
+                    }
+                }
+            }.onFailure {
+                Log.e(TAG, "Error fetching sources", it)
+                if (repository.getRefreshToken() == null) {
+                    statusText.text = "Sesión expirada. Por favor reingresa."
+                    startActivity(Intent(this@MainActivity, OtpActivity::class.java))
+                    finish()
+                } else {
+                    statusText.text = "Error al obtener fuentes: ${it.message}"
                 }
             }
         }
     }
 
-    private fun tryFetch(baseUrl: String): Boolean {
-        return try {
-            val url = URL("$baseUrl/api/sources")
-            val connection = url.openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 5000
-            connection.readTimeout = 5000
-            connection.connect()
-
-            if (connection.responseCode == 200) {
-                val text = connection.inputStream.bufferedReader().use { it.readText() }
-                val json = JSONObject(text)
-                val sourcesArray = json.getJSONArray("sources")
-                val sources = mutableListOf<AudioSource>()
-
-                for (i in 0 until sourcesArray.length()) {
-                    val obj = sourcesArray.getJSONObject(i)
-                    val playlistUrl = obj.getString("playlist_url")
-                    
-                    // Si la playlist_url es relativa, usamos el baseUrl que funcionó
-                    val absoluteUrl = if (playlistUrl.startsWith("/")) {
-                        "$baseUrl$playlistUrl"
-                    } else {
-                        playlistUrl
-                    }
-                    
-                    sources.add(
-                        AudioSource(
-                            id = obj.getString("id"),
-                            name = obj.getString("name"),
-                            url = absoluteUrl,
-                            playlistUrl = playlistUrl,
-                            active = obj.getBoolean("active")
-                        )
-                    )
-                    Log.d("TryFetch", "Adding source: $absoluteUrl")
-                }
-
-                runOnUiThread {
-                    val adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, sources)
-                    adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-                    sourceSpinner.adapter = adapter
-                    statusText.text = "Fuentes cargadas desde: ${URL(baseUrl).host}"
-                }
-                true
-            } else {
-                false
-            }
-        } catch (e: Exception) {
-            Log.e("MainActivity", "Error conectando a $baseUrl: ${e.message}")
-            false
+    private fun updateSpinner(streamResponses: List<AudioSourceResponse>) {
+        val baseUrl = ApiConfig.BASE_URL.removeSuffix("/")
+        val audioSources = streamResponses.map { res ->
+            val absoluteUrl = "$baseUrl/api/mobile/streams/${res.id}/index.m3u8"
+            Log.d(TAG, "Mapping source: ${res.name} -> URL: $absoluteUrl")
+            AudioSource(res.id, res.name, absoluteUrl, absoluteUrl, res.active ?: true)
         }
+
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, audioSources)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        sourceSpinner.adapter = adapter
+        statusText.text = "Fuentes actualizadas"
     }
 
     private fun updateSyncUI() {
@@ -262,6 +256,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun prepareNewSource(url: String) {
+        Log.i(TAG, "prepareNewSource INICIADO con URL: '$url'")
+        
+        if (url.isEmpty()) {
+            Log.e(TAG, "URL VACÍA. Abortando prepareNewSource.")
+            statusText.text = "Error: URL de audio vacía"
+            return
+        }
+
         selectedSourceUrl = url
         currentDelayMs = DEFAULT_DELAY_MS
         updateSyncUI()
@@ -284,7 +286,7 @@ class MainActivity : AppCompatActivity() {
         player.prepare()
         player.playWhenReady = true
         
-        statusText.text = "Iniciando ventana de 10s..."
+        statusText.text = "Iniciando stream..."
     }
 
     private fun updateStatus() {
