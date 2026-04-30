@@ -3,8 +3,19 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/main_background">
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/backgroundImageView"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:scaleType="centerCrop"
+        android:src="@drawable/main_background"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        tools:ignore="ContentDescription" />
 
     <ScrollView
         android:layout_width="match_parent"
@@ -88,7 +99,7 @@
                     android:background="@drawable/button_gradient"
                     android:enabled="false"
                     android:letterSpacing="0.1"
-                    android:text="ENVIAR CÓDIGO AL EMAIL INGRESADO"
+                    android:text="ENVIAR CÓDIGO"
                     android:textColor="@color/white"
                     android:textStyle="bold"
                     app:backgroundTint="@null"
@@ -117,7 +128,7 @@
                     android:layout_height="wrap_content"
                     android:alpha="0.8"
                     android:letterSpacing="0.1"
-                    android:text="2. Revisar casilla de email.\n3. Ingresar debajo código de verificación recibido"
+                    android:text="2. Revisar casilla de email.\n3. Ingresar código de verificación"
                     android:textColor="@color/white"
                     android:textSize="11sp"
                     android:textStyle="bold"

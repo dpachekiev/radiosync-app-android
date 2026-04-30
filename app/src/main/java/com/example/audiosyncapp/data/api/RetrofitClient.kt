@@ -65,4 +65,31 @@ object RetrofitClient {
             .build()
             .create(AuthApiService::class.java)
     }
+
+    fun createSessionService(tokenManager: TokenManager): SessionApiService {
+        val authService = createAuthService()
+        
+        val client = createBaseHttpClientBuilder()
+            .addInterceptor { chain ->
+                val original = chain.request()
+                val token = tokenManager.getAccessToken()
+                val request = if (token != null) {
+                    original.newBuilder()
+                        .header("Authorization", "Bearer $token")
+                        .build()
+                } else {
+                    original
+                }
+                chain.proceed(request)
+            }
+            .authenticator(TokenAuthenticator(tokenManager, authService))
+            .build()
+
+        return Retrofit.Builder()
+            .baseUrl(BASE_URL)
+            .client(client)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(SessionApiService::class.java)
+    }
 }

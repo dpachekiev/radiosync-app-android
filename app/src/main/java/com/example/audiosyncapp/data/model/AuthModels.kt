@@ -39,3 +39,41 @@ data class RefreshRequest(
 data class ErrorResponse(
     val message: String
 )
+
+// Session Models
+data class SessionStartRequest(
+    @SerializedName("stream_id") val streamId: String,
+    @SerializedName("device_id") val deviceId: String
+)
+
+data class HeartbeatRequest(
+    @SerializedName("stream_id") val streamId: String,
+    @SerializedName("device_id") val deviceId: String,
+    val state: String? = "STREAMING"
+)
+
+enum class StopReason {
+    USER_CLOSED,
+    SERVER_FORCED
+}
+
+data class SessionStopRequest(
+    @SerializedName("stream_id") val streamId: String,
+    @SerializedName("device_id") val deviceId: String,
+    val reason: StopReason
+)
+
+data class SessionSwitchRequest(
+    @SerializedName("from_id") val fromId: String,
+    @SerializedName("to_id") val toId: String,
+    @SerializedName("device_id") val deviceId: String
+)
+
+data class SessionOkResponse(
+    val ok: Boolean
+)
+
+data class SessionSwitchResponse(
+    val ok: Boolean,
+    @SerializedName("hls_index_url") val hlsIndexUrl: String?
+)

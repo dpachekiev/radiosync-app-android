@@ -11,7 +11,13 @@ object ApiEndpoints {
     const val SOURCES = "api/sources"
     const val STREAMS = "api/mobile/streams"
     const val SOURCES_AVAILABLE = "api/mobile/sourcesAvailable"
-    
+
+    // Sessions
+    const val SESSION_START = "api/mobile/sessions/start"
+    const val SESSION_STOP = "api/mobile/sessions/stop"
+    const val SESSION_HEARTBEAT = "api/mobile/sessions/heartbeat"
+    const val SESSION_SWITCH = "api/mobile/sessions/switch"
+
     fun getStreamIndex(streamId: String) = "api/mobile/streams/$streamId/index.m3u8"
     fun getStreamMedia(streamId: String, filename: String) = "api/mobile/streams/$streamId/$filename"
 

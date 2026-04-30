@@ -18,6 +18,7 @@
 
         <activity
             android:name="com.example.audiosyncapp.ui.splash.SplashActivity"
+            android:screenOrientation="portrait"
             android:exported="true"
             android:theme="@style/Theme.AppCompat.NoActionBar">
             <intent-filter>
@@ -28,11 +29,13 @@
 
         <activity
             android:name="com.example.audiosyncapp.ui.auth.OtpActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:screenOrientation="portrait" />
 
         <activity
             android:name="com.example.audiosyncapp.MainActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:screenOrientation="portrait" />
 
         <service
             android:name="com.example.audiosyncapp.AudioService"
