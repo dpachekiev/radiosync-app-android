@@ -1,8 +1,9 @@
 package com.example.audiosyncapp.data.repository
 
-import android.util.Log
 import com.example.audiosyncapp.data.api.SessionApiService
 import com.example.audiosyncapp.data.model.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -10,37 +11,54 @@ class SessionRepository(
     private val apiService: SessionApiService,
     private val deviceId: String
 ) {
-    private val TAG = "SessionRepository"
+    class HttpCodeException(val code: Int, message: String) : Exception(message)
+
+    private val sessionMutex = Mutex()
 
     private val _currentStreamId = MutableStateFlow<String?>(null)
     val currentStreamId: StateFlow<String?> = _currentStreamId
 
     suspend fun start(streamId: String): Result<Boolean> {
-        return try {
-            val response = apiService.start(SessionStartRequest(streamId, deviceId))
-            if (response.isSuccessful && response.body()?.ok == true) {
-                _currentStreamId.value = streamId
-                Result.success(true)
-            } else {
-                Result.failure(Exception("Failed to start session: ${response.code()}"))
+        return sessionMutex.withLock {
+            if (_currentStreamId.value == streamId) {
+                return@withLock Result.success(true)
             }
-        } catch (e: Exception) {
-            Result.failure(e)
+            try {
+                val response = apiService.start(SessionStartRequest(streamId, deviceId))
+                if (response.isSuccessful && response.body()?.ok == true) {
+                    _currentStreamId.value = streamId
+                    Result.success(true)
+                } else {
+                    Result.failure(HttpCodeException(response.code(), "Failed to start session: ${response.code()}"))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
         }
     }
 
+    /**
+     * Intenta notificar [stop] al backend y **siempre** limpia la sesion local al final.
+     * Asi un 403/errores de red no dejan el cliente creyendo que sigue habiendo sesion abierta.
+     */
     suspend fun stop(): Result<Boolean> {
-        val streamId = _currentStreamId.value ?: return Result.success(true)
-        return try {
-            val response = apiService.stop(SessionStopRequest(streamId, deviceId, StopReason.USER_CLOSED))
-            if (response.isSuccessful && response.body()?.ok == true) {
+        return sessionMutex.withLock {
+            val streamId = _currentStreamId.value ?: return@withLock Result.success(true)
+            val outcome = try {
+                val response = apiService.stop(SessionStopRequest(streamId, deviceId, StopReason.USER_CLOSED))
+                if (response.isSuccessful && response.body()?.ok == true) {
+                    Result.success(true)
+                } else {
+                    Result.failure(
+                        HttpCodeException(response.code(), "Failed to stop session: ${response.code()}")
+                    )
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
                 _currentStreamId.value = null
-                Result.success(true)
-            } else {
-                Result.failure(Exception("Failed to stop session: ${response.code()}"))
             }
-        } catch (e: Exception) {
-            Result.failure(e)
+            outcome
         }
     }
 
@@ -51,7 +69,7 @@ class SessionRepository(
             if (response.isSuccessful && response.body()?.ok == true) {
                 Result.success(true)
             } else {
-                Result.failure(Exception("Heartbeat failed: ${response.code()}"))
+                Result.failure(HttpCodeException(response.code(), "Heartbeat failed: ${response.code()}"))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -59,16 +77,18 @@ class SessionRepository(
     }
 
     suspend fun switch(fromId: String, toId: String): Result<String?> {
-        return try {
-            val response = apiService.switch(SessionSwitchRequest(fromId, toId, deviceId))
-            if (response.isSuccessful && response.body()?.ok == true) {
-                _currentStreamId.value = toId
-                Result.success(response.body()?.hlsIndexUrl)
-            } else {
-                Result.failure(Exception("Switch failed: ${response.code()}"))
+        return sessionMutex.withLock {
+            try {
+                val response = apiService.switch(SessionSwitchRequest(fromId, toId, deviceId))
+                if (response.isSuccessful && response.body()?.ok == true) {
+                    _currentStreamId.value = toId
+                    Result.success(response.body()?.hlsIndexUrl)
+                } else {
+                    Result.failure(HttpCodeException(response.code(), "Switch failed: ${response.code()}"))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
             }
-        } catch (e: Exception) {
-            Result.failure(e)
         }
     }
 }

@@ -1,16 +1,11 @@
 package com.example.audiosyncapp.data.api
 
+import com.radiosync.BuildConfig
+
 object ApiConfig {
-    // Current environment configuration
-    private const val IS_PRODUCTION = false
-
-    // Flag for HTTP logging
-    const val ENABLE_HTTP_LOGS = true
-
-    const val BASE_URL_PROD = "https://test.cargomeet.com/"
-    const val BASE_URL_DEV = "https://test.cargomeet.com/" // Adjust as needed
-    
-    val BASE_URL: String = if (IS_PRODUCTION) BASE_URL_PROD else BASE_URL_DEV
+    // Build-time configuration (set in Gradle build types)
+    const val ENABLE_HTTP_LOGS = BuildConfig.ENABLE_HTTP_LOGS
+    const val BASE_URL = BuildConfig.API_BASE_URL
 
     // Fallback/Internal configs
     const val FALLBACK_SERVER_IP = "35.223.183.63"

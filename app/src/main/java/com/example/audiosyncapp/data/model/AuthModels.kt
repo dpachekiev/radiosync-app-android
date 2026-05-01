@@ -23,8 +23,43 @@ data class AudioSourceResponse(
     val name: String,
     val url: String? = null,
     @SerializedName("playlist_url") val playlistUrl: String? = null,
-    val active: Boolean? = true
+    val active: Boolean? = true,
+    /** Estado plano opcional desde la API (`POR_COMENZAR`, `EN_VIVO`, etc.). */
+    @SerializedName("event_estado") val eventEstado: String? = null,
+    /** Objeto evento tipico anidado. */
+    val event: StreamEventPayload? = null,
+    @SerializedName("event_status") val eventStatus: String? = null,
 )
+
+/** Raw de estado de evento; null si el backend no envio ningun campo. */
+fun AudioSourceResponse.rawEventEstadoOrNull(): String? {
+    val r = event?.estado?.trim()?.takeIf { it.isNotEmpty() }
+        ?: eventEstado?.trim()?.takeIf { it.isNotEmpty() }
+        ?: eventStatus?.trim()?.takeIf { it.isNotEmpty() }
+    return r
+}
+
+fun AudioSourceResponse.resolvedBroadcastEstadoOrNull(): BroadcastEventEstado? {
+    val raw = rawEventEstadoOrNull() ?: return null
+    return BroadcastEventEstado.fromRaw(raw)
+}
+
+fun AudioSourceResponse.resolvedBroadcastEstado(): BroadcastEventEstado =
+    resolvedBroadcastEstadoOrNull() ?: BroadcastEventEstado.OTHER
+
+/**
+ * Metricas de sesion: si el servidor no envia estado (null), fallback optimista = enviar.
+ * Si envia un valor que no es POR_COMENZAR/EN_VIVO, no medir.
+ */
+fun AudioSourceResponse.shouldSendSessionMetrics(): Boolean {
+    val estado = resolvedBroadcastEstadoOrNull()
+    return when (estado) {
+        null -> true
+        BroadcastEventEstado.POR_COMENZAR,
+        BroadcastEventEstado.EN_VIVO -> true
+        BroadcastEventEstado.OTHER -> false
+    }
+}
 
 data class AuthResponse(
     @SerializedName("access_token") val accessToken: String,

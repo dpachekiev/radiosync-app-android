@@ -10,7 +10,6 @@ import android.view.View
 import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.isVisible
 import com.example.audiosyncapp.MainActivity
 import com.example.audiosyncapp.data.api.RetrofitClient
 import com.example.audiosyncapp.data.local.TokenManager
@@ -139,18 +138,5 @@ class OtpActivity : AppCompatActivity() {
 
     private fun isEmailValid(email: String): Boolean {
         return email.isNotEmpty() && Patterns.EMAIL_ADDRESS.matcher(email).matches()
-    }
-
-    private fun validateEmail(email: String): Boolean {
-        return if (email.isEmpty()) {
-            binding.tilEmail.error = "El email no puede estar vacío"
-            false
-        } else if (!isEmailValid(email)) {
-            binding.tilEmail.error = "Introduce un email válido"
-            false
-        } else {
-            binding.tilEmail.error = null
-            true
-        }
     }
 }

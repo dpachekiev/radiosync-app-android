@@ -176,31 +176,17 @@
                     android:layout_width="64dp"
                     android:layout_height="64dp"
                     android:layout_marginTop="20dp"
+                    android:layout_marginEnd="24dp"
                     android:background="@drawable/button_gradient"
                     android:text="-"
                     android:textColor="@color/white"
                     android:textSize="24sp"
                     android:textStyle="bold"
                     app:backgroundTint="@null"
-                    app:layout_constraintEnd_toStartOf="@id/delayLabel"
+                    app:layout_constraintEnd_toStartOf="@id/btnPlus"
                     app:layout_constraintHorizontal_chainStyle="packed"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toBottomOf="@id/syncTitle" />
-
-                <TextView
-                    android:id="@+id/delayLabel"
-                    android:layout_width="120dp"
-                    android:layout_height="wrap_content"
-                    android:letterSpacing="0.05"
-                    android:text="0.0S"
-                    android:textAlignment="center"
-                    android:textColor="@color/white"
-                    android:textSize="28sp"
-                    android:textStyle="bold"
-                    app:layout_constraintBottom_toBottomOf="@id/btnMinus"
-                    app:layout_constraintEnd_toStartOf="@id/btnPlus"
-                    app:layout_constraintStart_toEndOf="@id/btnMinus"
-                    app:layout_constraintTop_toTopOf="@id/btnMinus" />
 
                 <Button
                     android:id="@+id/btnPlus"
@@ -214,7 +200,7 @@
                     app:backgroundTint="@null"
                     app:layout_constraintBottom_toBottomOf="@id/btnMinus"
                     app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintStart_toEndOf="@id/delayLabel"
+                    app:layout_constraintStart_toEndOf="@id/btnMinus"
                     app:layout_constraintTop_toTopOf="@id/btnMinus" />
 
                 <Button

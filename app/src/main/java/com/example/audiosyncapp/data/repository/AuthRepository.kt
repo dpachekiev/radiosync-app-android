@@ -67,7 +67,11 @@ class AuthRepository(
                 response.body()?.let {
                     // Update streams in local storage if provided
                     if (it.streams != null) {
-                        tokenManager.saveTokens(tokenManager.getAccessToken()!!, tokenManager.getRefreshToken()!!, it.streams)
+                        val accessToken = tokenManager.getAccessToken()
+                        val refreshToken = tokenManager.getRefreshToken()
+                        if (accessToken != null && refreshToken != null) {
+                            tokenManager.saveTokens(accessToken, refreshToken, it.streams)
+                        }
                     }
                     Result.success(it)
                 } ?: Result.failure(Exception("Empty body"))
