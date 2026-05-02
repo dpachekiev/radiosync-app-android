@@ -1,6 +1,7 @@
 package com.example.audiosyncapp.player
 
 import android.content.Context
+import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -94,19 +95,54 @@ class PlayerController(
     }
 
     fun seekWithOffset(offsetMs: Long) {
-        if (!player.isCurrentMediaItemLive) return
+        if (!player.isCurrentMediaItemLive) {
+            logSeek("skip not live")
+            return
+        }
         val liveOffset = player.currentLiveOffset
-        if (liveOffset == C.TIME_UNSET) return
+        if (liveOffset == C.TIME_UNSET) {
+            logSeek("skip liveOffset TIME_UNSET")
+            return
+        }
         val timeline = player.currentTimeline
-        if (timeline.isEmpty) return
+        if (timeline.isEmpty) {
+            logSeek("skip empty timeline")
+            return
+        }
 
         val window = Timeline.Window()
         timeline.getWindow(player.currentMediaItemIndex, window)
-        val newOffset = (liveOffset + offsetMs)
-            .coerceIn(500L, window.durationMs.coerceAtLeast(1000L) - 500L)
-        val liveEdgePosition = player.currentPosition + liveOffset
-        val targetPosition = (liveEdgePosition - newOffset).coerceIn(0L, window.durationMs)
+        val durationMs = window.durationMs
+
+        val newOffset = (liveOffset + offsetMs).coerceIn(MIN_LIVE_OFFSET_MS, MAX_LIVE_OFFSET_MS)
+        val delta = newOffset - liveOffset
+        val rawTarget = player.currentPosition - delta
+        val maxSeek = seekUpperBoundMs(durationMs)
+        val targetPosition = clampSeekTarget(rawTarget, maxSeek)
+
+        logSeek(
+            "durationMs=$durationMs currentLiveOffset=$liveOffset newOffset=$newOffset " +
+                "currentPosition=${player.currentPosition} delta=$delta rawTarget=$rawTarget " +
+                "targetPosition=$targetPosition buffered=${player.bufferedPosition} " +
+                "defaultPositionMs=${window.defaultPositionMs} seekUpperBound=$maxSeek"
+        )
+
         player.seekTo(targetPosition)
+    }
+
+    private fun seekUpperBoundMs(durationMs: Long): Long =
+        when {
+            durationMs != C.TIME_UNSET && durationMs > 0 -> durationMs
+            else -> player.bufferedPosition.coerceAtLeast(player.currentPosition)
+        }
+
+    private fun clampSeekTarget(rawTarget: Long, maxSeek: Long): Long {
+        val minSeek = 0L
+        return if (maxSeek >= minSeek) rawTarget.coerceIn(minSeek, maxSeek) else rawTarget
+    }
+
+    private fun logSeek(message: String) {
+        if (BuildConfig.DEBUG) Log.d(TAG, "seekWithOffset: $message")
     }
 
     fun statusText(): String {
@@ -133,4 +169,11 @@ class PlayerController(
     }
 
     fun release() = player.release()
+
+    companion object {
+        private const val TAG = "AudioSync:Player"
+        /** Alineado con MainActivity (umbrales ± / maxDelayMs). */
+        private const val MIN_LIVE_OFFSET_MS = 500L
+        private const val MAX_LIVE_OFFSET_MS = 10_000L
+    }
 }

@@ -76,6 +76,10 @@ class SessionRepository(
         }
     }
 
+    /**
+     * Cambio atomico vía API [switch]. **SessionManager** usa [stop]+[start] para alinear estadísticas de evento;
+     * este método queda disponible si el backend prioriza una sola petición equivalente.
+     */
     suspend fun switch(fromId: String, toId: String): Result<String?> {
         return sessionMutex.withLock {
             try {

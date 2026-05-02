@@ -52,8 +52,10 @@ class AuthRepository(
                     Result.success(it)
                 } ?: Result.failure(Exception("Empty body"))
             } else {
-                tokenManager.clearTokens()
-                Result.failure(Exception("Refresh failed"))
+                if (response.code() == 401) {
+                    tokenManager.clearTokens()
+                }
+                Result.failure(Exception("Refresh failed: ${response.code()}"))
             }
         } catch (e: Exception) {
             Result.failure(e)

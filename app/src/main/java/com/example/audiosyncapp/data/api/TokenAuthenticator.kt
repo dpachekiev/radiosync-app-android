@@ -1,5 +1,6 @@
 package com.example.audiosyncapp.data.api
 
+import android.util.Log
 import com.example.audiosyncapp.data.local.TokenManager
 import com.example.audiosyncapp.data.model.RefreshRequest
 import kotlinx.coroutines.runBlocking
@@ -7,6 +8,8 @@ import okhttp3.Authenticator
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.Route
+import java.io.IOException
+import com.radiosync.BuildConfig
 
 class TokenAuthenticator(
     private val tokenManager: TokenManager,
@@ -14,46 +17,66 @@ class TokenAuthenticator(
 ) : Authenticator {
 
     override fun authenticate(route: Route?, response: Response): Request? {
-        // Stop retrying after 3 attempts to avoid infinite loops
-        if (responseCount(response) >= 3) {
-            tokenManager.clearTokens()
+        if (responseCount(response) >= MAX_AUTH_RETRIES) {
+            log("authenticate: max retries reached; not clearing tokens")
             return null
         }
 
-        val refreshToken = tokenManager.getRefreshToken() ?: return null
+        val refreshToken = tokenManager.getRefreshToken()
+        if (refreshToken == null) {
+            log("authenticate: no refresh token")
+            return null
+        }
 
         synchronized(this) {
             val currentToken = tokenManager.getAccessToken()
-            
-            // If the token in the request is already different from the one we have, 
-            // it means another thread already refreshed it. Just retry with the new one.
+
             if (response.request.header("Authorization") != "Bearer $currentToken") {
+                log("authenticate: retry with updated access token from another refresh")
                 return response.request.newBuilder()
                     .header("Authorization", "Bearer $currentToken")
                     .build()
             }
 
-            // Otherwise, we need to perform the refresh call.
-            // This call uses a separate OkHttpClient (via apiService) that doesn't have this Authenticator.
+            log("authenticate: attempting refresh")
             return runBlocking {
                 try {
                     val refreshResponse = apiService.refreshToken(RefreshRequest(refreshToken))
-                    if (refreshResponse.isSuccessful) {
-                        val authResponse = refreshResponse.body()
-                        if (authResponse != null) {
-                            tokenManager.saveTokens(authResponse.accessToken, authResponse.refreshToken)
-                            return@runBlocking response.request.newBuilder()
-                                .header("Authorization", "Bearer ${authResponse.accessToken}")
-                                .build()
+                    when {
+                        refreshResponse.isSuccessful -> {
+                            val body = refreshResponse.body()
+                            if (body != null) {
+                                tokenManager.saveTokens(
+                                    body.accessToken,
+                                    body.refreshToken,
+                                    body.streams
+                                )
+                                log("authenticate: refresh OK (code=${refreshResponse.code()})")
+                                response.request.newBuilder()
+                                    .header("Authorization", "Bearer ${body.accessToken}")
+                                    .build()
+                            } else {
+                                log("authenticate: refresh 2xx but empty body; not clearing tokens")
+                                null
+                            }
+                        }
+                        refreshResponse.code() == HTTP_UNAUTHORIZED -> {
+                            log("authenticate: refresh returned 401 — invalid refresh token, clearing session")
+                            tokenManager.clearTokens()
+                            null
+                        }
+                        else -> {
+                            log("authenticate: refresh failed http=${refreshResponse.code()} — not clearing tokens")
+                            null
                         }
                     }
+                } catch (e: IOException) {
+                    log("authenticate: refresh network error — ${e.javaClass.simpleName}: ${e.message}; not clearing tokens")
+                    null
                 } catch (e: Exception) {
-                    // Handle network errors during refresh if necessary
+                    log("authenticate: refresh unexpected error — ${e.javaClass.simpleName}: ${e.message}; not clearing tokens")
+                    null
                 }
-                
-                // If refresh fails (401, 403, network error), clear tokens and force logout
-                tokenManager.clearTokens()
-                null
             }
         }
     }
@@ -66,5 +89,15 @@ class TokenAuthenticator(
             res = res.priorResponse
         }
         return result
+    }
+
+    private fun log(message: String) {
+        if (BuildConfig.DEBUG) Log.d(TAG, message) else Log.w(TAG, message)
+    }
+
+    companion object {
+        private const val TAG = "AudioSync:Auth"
+        private const val MAX_AUTH_RETRIES = 3
+        private const val HTTP_UNAUTHORIZED = 401
     }
 }

@@ -49,17 +49,25 @@ class SplashActivity : AppCompatActivity() {
                     startActivity(Intent(this, OtpActivity::class.java))
                     finish()
                 }
+                is AuthViewModel.SessionStatus.NetworkUnavailable -> {
+                    Toast.makeText(this, "Sin conexión: ${status.message}", Toast.LENGTH_LONG).show()
+                    openMainIfSessionOrStreamsElseOtp()
+                }
                 is AuthViewModel.SessionStatus.Error -> {
                     Toast.makeText(this, "Error: ${status.message}", Toast.LENGTH_LONG).show()
-                    // Fallback to Main anyway if we have local streams, or to Login
-                    if (TokenManager(this).getStreams() != null) {
-                        startActivity(Intent(this, MainActivity::class.java))
-                    } else {
-                        startActivity(Intent(this, OtpActivity::class.java))
-                    }
-                    finish()
+                    openMainIfSessionOrStreamsElseOtp()
                 }
             }
         }
+    }
+
+    private fun openMainIfSessionOrStreamsElseOtp() {
+        val tm = TokenManager(this)
+        if (tm.getRefreshToken() != null || tm.getStreams() != null) {
+            startActivity(Intent(this, MainActivity::class.java))
+        } else {
+            startActivity(Intent(this, OtpActivity::class.java))
+        }
+        finish()
     }
 }

@@ -10,6 +10,7 @@ import com.example.audiosyncapp.data.repository.AuthRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
 
@@ -34,6 +35,8 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
         object Loading : SessionStatus()
         data class Success(val authResponse: AuthResponse) : SessionStatus()
         object Invalid : SessionStatus()
+        /** Sin red / timeout; sesión local conservada. */
+        data class NetworkUnavailable(val message: String) : SessionStatus()
         data class Error(val message: String) : SessionStatus()
     }
 
@@ -68,15 +71,28 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
             
             result.onSuccess {
                 _sessionStatus.value = SessionStatus.Success(it)
-            }.onFailure {
-                // If it failed but we have a refresh token, maybe the refresh failed too
-                if (repository.getRefreshToken() == null) {
-                    _sessionStatus.value = SessionStatus.Invalid
-                } else {
-                    _sessionStatus.value = SessionStatus.Error(it.message ?: "Unknown error")
+            }.onFailure { e ->
+                when {
+                    repository.getRefreshToken() == null ->
+                        _sessionStatus.value = SessionStatus.Invalid
+                    isLikelyNetworkFailure(e) ->
+                        _sessionStatus.value = SessionStatus.NetworkUnavailable(
+                            e.message ?: "Network error"
+                        )
+                    else ->
+                        _sessionStatus.value = SessionStatus.Error(e.message ?: "Unknown error")
                 }
             }
         }
+    }
+
+    private fun isLikelyNetworkFailure(e: Throwable): Boolean {
+        var t: Throwable? = e
+        while (t != null) {
+            if (t is IOException) return true
+            t = t.cause
+        }
+        return false
     }
 
     private fun startTimer(seconds: Int) {

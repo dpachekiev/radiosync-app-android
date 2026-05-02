@@ -1,10 +1,13 @@
 package com.example.audiosyncapp.data.api
 
 import com.example.audiosyncapp.data.local.TokenManager
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 
 object RetrofitClient {
@@ -22,6 +25,12 @@ object RetrofitClient {
 
     private fun createBaseHttpClientBuilder(): OkHttpClient.Builder {
         return OkHttpClient.Builder()
+            // Prefer IPv4 to avoid UnknownHostException issues in some networks/emulators
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
+                    return Dns.SYSTEM.lookup(hostname).sortedBy { it !is Inet4Address }
+                }
+            })
             .addInterceptor(createLoggingInterceptor())
             .connectTimeout(ApiConfig.CONNECT_TIMEOUT, TimeUnit.SECONDS)
             .readTimeout(ApiConfig.READ_TIMEOUT, TimeUnit.SECONDS)

@@ -10,7 +10,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Orquestacion de sesiones de escucha para metricas ([start]/[heartbeat]/[switch]/[stop]).
+ * Orquestacion de sesiones de escucha para metricas ([start]/[heartbeat]/[stop]).
+ * Cambio de emisora: **stop** de la sesion actual + **start** en el stream destino (alinea event_id en backend).
  * La reproduccion HLS debe continuar incluso cuando las llamadas fallan.
  *
  * Estado de servidor [SessionRepository.currentStreamId] complementa internamente [metricsSessionAlive].
@@ -68,15 +69,20 @@ class SessionManager(
     }
 
     private suspend fun switchMetricsSessionLocked(fromId: String, toId: String) {
-        sessionRepository.switch(fromId, toId)
+        sessionRepository.stop()
+            .onFailure { Log.d(TAG, "stop antes de cambiar emisora: ${it.message}") }
+
+        sessionRepository.start(toId)
             .onSuccess {
                 metricsSessionAlive = true
-                Log.d(TAG, "switch OK $fromId → $toId")
+                Log.d(TAG, "stop+start OK $fromId → $toId")
                 restartHeartbeatLocked()
             }
             .onFailure { error ->
                 val code = (error as? SessionRepository.HttpCodeException)?.code
-                Log.w(TAG, "switch failed: $code ${error.message}")
+                Log.w(TAG, "start tras cambio falló: $code ${error.message}")
+                metricsSessionAlive = false
+                stopHeartbeatLocked()
                 when (code) {
                     409 -> startMetricsSessionLocked(toId)
                     403 -> ceaseMetricsLocked()
