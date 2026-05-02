@@ -2,6 +2,7 @@ package com.example.audiosyncapp.data.local
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.provider.Settings
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -10,7 +11,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 
 class TokenManager(private val context: Context) {
-    private val fileName = "auth_prefs_v5" // Nombre nuevo para evitar llaves corruptas
+    private val fileName = "auth_prefs_v5"
 
     private val prefs: SharedPreferences by lazy {
         try {
@@ -32,6 +33,10 @@ class TokenManager(private val context: Context) {
     }
 
     private val gson = Gson()
+
+    fun getDeviceId(): String {
+        return Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown_device"
+    }
 
     fun saveTokens(accessToken: String, refreshToken: String, streams: List<AudioSourceResponse>? = null) {
         try {

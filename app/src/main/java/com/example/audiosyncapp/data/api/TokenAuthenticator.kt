@@ -28,6 +28,8 @@ class TokenAuthenticator(
             return null
         }
 
+        val deviceId = tokenManager.getDeviceId()
+
         synchronized(this) {
             val currentToken = tokenManager.getAccessToken()
 
@@ -41,7 +43,7 @@ class TokenAuthenticator(
             log("authenticate: attempting refresh")
             return runBlocking {
                 try {
-                    val refreshResponse = apiService.refreshToken(RefreshRequest(refreshToken))
+                    val refreshResponse = apiService.refreshToken(RefreshRequest(refreshToken, deviceId))
                     when {
                         refreshResponse.isSuccessful -> {
                             val body = refreshResponse.body()

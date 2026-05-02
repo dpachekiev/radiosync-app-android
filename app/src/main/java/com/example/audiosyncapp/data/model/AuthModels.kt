@@ -68,7 +68,8 @@ data class AuthResponse(
 )
 
 data class RefreshRequest(
-    @SerializedName("refresh_token") val refreshToken: String
+    @SerializedName("refresh_token") val refreshToken: String,
+    @SerializedName("device_id") val deviceId: String
 )
 
 data class ErrorResponse(

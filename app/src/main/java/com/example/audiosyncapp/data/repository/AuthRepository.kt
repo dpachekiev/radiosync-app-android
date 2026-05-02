@@ -45,7 +45,8 @@ class AuthRepository(
 
     suspend fun refreshToken(refreshToken: String): Result<AuthResponse> = withContext(Dispatchers.IO) {
         try {
-            val response = apiService.refreshToken(RefreshRequest(refreshToken))
+            val deviceId = tokenManager.getDeviceId()
+            val response = apiService.refreshToken(RefreshRequest(refreshToken, deviceId))
             if (response.isSuccessful) {
                 response.body()?.let {
                     tokenManager.saveTokens(it.accessToken, it.refreshToken, it.streams)
