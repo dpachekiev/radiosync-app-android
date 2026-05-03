@@ -59,21 +59,13 @@ class PlayerController(
 
     fun currentLiveOffset(): Long = player.currentLiveOffset
 
-    fun currentTimeline(): Timeline = player.currentTimeline
-
     fun currentPosition(): Long = player.currentPosition
 
     fun bufferedPosition(): Long = player.bufferedPosition
 
-    fun currentMediaItemIndex(): Int = player.currentMediaItemIndex
-
     fun play() = player.play()
 
     fun pause() = player.pause()
-
-    fun seekToDefaultPosition() = player.seekToDefaultPosition()
-
-    fun seekTo(positionMs: Long) = player.seekTo(positionMs)
 
     fun prepareAndPlay(url: String) {
         player.stop()
@@ -83,9 +75,9 @@ class PlayerController(
             .setMimeType(MimeTypes.APPLICATION_M3U8)
             .setLiveConfiguration(
                 MediaItem.LiveConfiguration.Builder()
-                    .setTargetOffsetMs(8000)
-                    .setMinOffsetMs(1000)
-                    .setMaxOffsetMs(20000)
+                    .setTargetOffsetMs(5000)
+                    .setMinOffsetMs(500)
+                    .setMaxOffsetMs(15000)
                     .build()
             )
             .build()
@@ -94,55 +86,85 @@ class PlayerController(
         player.playWhenReady = true
     }
 
-    fun seekWithOffset(offsetMs: Long) {
-        if (!player.isCurrentMediaItemLive) {
-            logSeek("skip not live")
-            return
-        }
-        val liveOffset = player.currentLiveOffset
-        if (liveOffset == C.TIME_UNSET) {
-            logSeek("skip liveOffset TIME_UNSET")
-            return
-        }
+    /**
+     * Solo para logging / diagnóstico. No usar como fuente de verdad del delay en la UI.
+     * Si [Player.getCurrentLiveOffset] es [C.TIME_UNSET], estima con la ventana de timeline.
+     */
+    fun getLiveDelayMs(): Long {
+        val officialOffset = player.currentLiveOffset
+        if (officialOffset != C.TIME_UNSET) return officialOffset
+
         val timeline = player.currentTimeline
-        if (timeline.isEmpty) {
-            logSeek("skip empty timeline")
-            return
+        if (timeline.isEmpty) return 0L
+        
+        val window = Timeline.Window()
+        player.currentTimeline.getWindow(player.currentMediaItemIndex, window)
+        
+        return if (window.durationMs != C.TIME_UNSET) {
+            (window.durationMs - player.currentPosition).coerceAtLeast(0L)
+        } else {
+            0L
         }
+    }
+
+    /**
+     * Resuelve el live edge en ms con la misma lógica que [seekToDelay]. Para logging / diagnóstico.
+     */
+    fun getResolvedLiveEdgeMs(): Long {
+        if (!player.isCurrentMediaItemLive) return C.TIME_UNSET
+        return resolveLiveEdgeMs()
+    }
+
+    /**
+     * Orden: `window.durationMs` si está definido; si no, `max(position, buffered)` (evita usar solo
+     * buffered cuando no representa bien el borde).
+     */
+    private fun resolveLiveEdgeMs(): Long {
+        val timeline = player.currentTimeline
+        if (timeline.isEmpty) return C.TIME_UNSET
 
         val window = Timeline.Window()
         timeline.getWindow(player.currentMediaItemIndex, window)
-        val durationMs = window.durationMs
 
-        val newOffset = (liveOffset + offsetMs).coerceIn(MIN_LIVE_OFFSET_MS, MAX_LIVE_OFFSET_MS)
-        val delta = newOffset - liveOffset
-        val rawTarget = player.currentPosition - delta
-        val maxSeek = seekUpperBoundMs(durationMs)
-        val targetPosition = clampSeekTarget(rawTarget, maxSeek)
-
-        logSeek(
-            "durationMs=$durationMs currentLiveOffset=$liveOffset newOffset=$newOffset " +
-                "currentPosition=${player.currentPosition} delta=$delta rawTarget=$rawTarget " +
-                "targetPosition=$targetPosition buffered=${player.bufferedPosition} " +
-                "defaultPositionMs=${window.defaultPositionMs} seekUpperBound=$maxSeek"
-        )
-
-        player.seekTo(targetPosition)
-    }
-
-    private fun seekUpperBoundMs(durationMs: Long): Long =
-        when {
-            durationMs != C.TIME_UNSET && durationMs > 0 -> durationMs
-            else -> player.bufferedPosition.coerceAtLeast(player.currentPosition)
+        if (window.durationMs != C.TIME_UNSET) {
+            return window.durationMs.coerceAtLeast(0L)
         }
 
-    private fun clampSeekTarget(rawTarget: Long, maxSeek: Long): Long {
-        val minSeek = 0L
-        return if (maxSeek >= minSeek) rawTarget.coerceIn(minSeek, maxSeek) else rawTarget
+        Log.w(TAG, "resolveLiveEdge: durationMs TIME_UNSET, usando max(position, buffered)")
+        val pos = player.currentPosition
+        val buf = player.bufferedPosition
+        val posOk = if (pos != C.TIME_UNSET) pos else 0L
+        val bufOk = if (buf != C.TIME_UNSET) buf else 0L
+        val fallbackEdge = maxOf(posOk, bufOk)
+        return when {
+            fallbackEdge > 0L -> fallbackEdge
+            pos != C.TIME_UNSET -> pos.coerceAtLeast(0L)
+            buf != C.TIME_UNSET -> buf.coerceAtLeast(0L)
+            else -> C.TIME_UNSET
+        }
     }
 
-    private fun logSeek(message: String) {
-        if (BuildConfig.DEBUG) Log.d(TAG, "seekWithOffset: $message")
+    fun seekToDelay(targetDelayMs: Long) {
+        if (!player.isCurrentMediaItemLive) {
+            Log.d(TAG, "seekToDelay: omitido (no live)")
+            return
+        }
+
+        val liveEdge = resolveLiveEdgeMs()
+        if (liveEdge == C.TIME_UNSET || liveEdge < 0) {
+            Log.w(TAG, "seekToDelay: no se pudo resolver live edge")
+            return
+        }
+
+        val maxDelay = liveEdge.coerceAtLeast(0L)
+        val safeDelay = targetDelayMs.coerceIn(0L, maxDelay)
+        val targetPosition = (liveEdge - safeDelay).coerceAtLeast(0L)
+
+        if (safeDelay != targetDelayMs) {
+            Log.d(TAG, "seekToDelay: clamp delay $targetDelayMs ms -> $safeDelay ms (maxDelay=$maxDelay)")
+        }
+        Log.d(TAG, "seekToDelay: delay=$safeDelay ms -> pos=$targetPosition (liveEdge=$liveEdge)")
+        player.seekTo(targetPosition)
     }
 
     fun statusText(): String {
@@ -172,8 +194,5 @@ class PlayerController(
 
     companion object {
         private const val TAG = "AudioSync:Player"
-        /** Alineado con MainActivity (umbrales ± / maxDelayMs). */
-        private const val MIN_LIVE_OFFSET_MS = 500L
-        private const val MAX_LIVE_OFFSET_MS = 10_000L
     }
 }

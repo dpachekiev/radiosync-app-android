@@ -4,7 +4,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.util.Log
 import android.view.View
 import android.widget.AdapterView
@@ -32,7 +31,6 @@ class MainActivity : AppCompatActivity() {
     private val tag = "AudioSync"
     private val defaultDelayMs: Long = 5000L
     private val maxDelayMs: Long = 10000L
-    private val stepMs: Long = 500L
 
     private lateinit var playerController: PlayerController
     private lateinit var statusText: TextView
@@ -50,6 +48,7 @@ class MainActivity : AppCompatActivity() {
 
     private var currentDelayMs: Long = defaultDelayMs
     private var selectedSourceUrl: String = ""
+    private var initialSeekDone: Boolean = false
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -63,6 +62,10 @@ class MainActivity : AppCompatActivity() {
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
             updateStatus()
+            if (state == Player.STATE_READY && !initialSeekDone && playerController.isCurrentMediaItemLive()) {
+                initialSeekDone = true
+                playerController.seekToDelay(currentDelayMs)
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -87,11 +90,10 @@ class MainActivity : AppCompatActivity() {
     private val updateLiveOffsetRunnable = object : Runnable {
         override fun run() {
             if (playerController.isPlaying() && playerController.isCurrentMediaItemLive()) {
-                val liveOffset = playerController.currentLiveOffset()
-                if (liveOffset != C.TIME_UNSET) {
-                    currentDelayMs = liveOffset
-                    updateSyncUI()
-                }
+                val estimated = playerController.getLiveDelayMs()
+                val edge = playerController.getResolvedLiveEdgeMs()
+                val edgeLabel = if (edge == C.TIME_UNSET) "unset" else edge.toString()
+                Log.d(tag, "Delay est=${estimated} ms (UI=${currentDelayMs}, edge=$edgeLabel)")
                 updateDebugInfo()
             }
             handler.postDelayed(this, 1000)
@@ -176,12 +178,27 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        btnMinus.setOnClickListener { playerController.seekWithOffset(stepMs) }
-        btnPlus.setOnClickListener { playerController.seekWithOffset(-stepMs) }
+        // ➖ alejar del live (más retraso)
+        btnMinus.setOnClickListener {
+            val newDelay = (currentDelayMs + STEP_MS).coerceAtMost(maxDelayMs)
+            currentDelayMs = newDelay
+            playerController.seekToDelay(newDelay)
+            Log.d(tag, "BTN_MINUS → delay=${currentDelayMs}")
+            updateSyncUI()
+        }
+        // ➕ acercar al live (menos retraso)
+        btnPlus.setOnClickListener {
+            val newDelay = (currentDelayMs - STEP_MS).coerceAtLeast(0L)
+            currentDelayMs = newDelay
+            playerController.seekToDelay(newDelay)
+            Log.d(tag, "BTN_PLUS → delay=${currentDelayMs}")
+            updateSyncUI()
+        }
         btnLive.setOnClickListener {
-            if (playerController.isCurrentMediaItemLive()) {
-                playerController.seekToDefaultPosition()
-            }
+            if (!playerController.isCurrentMediaItemLive()) return@setOnClickListener
+            currentDelayMs = 0L
+            playerController.seekToDelay(0L)
+            updateSyncUI()
         }
     }
 
@@ -193,6 +210,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun prepareNewSource(source: AudioSource) {
         if (source.url.isEmpty()) return
+        initialSeekDone = false
         selectedSourceUrl = source.url
         currentDelayMs = defaultDelayMs
         updateSyncUI()
@@ -207,8 +225,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSyncUI() {
         btnMinus.isEnabled = currentDelayMs < maxDelayMs
-        btnPlus.isEnabled = currentDelayMs > 500
-        btnLive.isEnabled = playerController.isCurrentMediaItemLive() && currentDelayMs > 1500
+        btnPlus.isEnabled = currentDelayMs > 0
+        btnLive.isEnabled = currentDelayMs > 0 && playerController.isCurrentMediaItemLive()
         listOf(btnMinus, btnPlus, btnLive).forEach { it.alpha = if (it.isEnabled) 1.0f else 0.5f }
     }
 
@@ -227,5 +245,9 @@ class MainActivity : AppCompatActivity() {
         AudioService.stopSession(this)
         playerController.removeListener(playerListener)
         playerController.release()
+    }
+
+    companion object {
+        private const val STEP_MS = 250L
     }
 }
