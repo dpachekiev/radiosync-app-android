@@ -128,8 +128,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupPlayer() {
-        val accessToken = TokenManager(this).getAccessToken()
-        playerController = PlayerController(this, accessToken)
+        val tokenManager = TokenManager(this)
+        val dataSourceFactory = RetrofitClient.createPlayerHttpDataSourceFactory(tokenManager)
+        playerController = PlayerController(this, dataSourceFactory)
         playerController.addListener(playerListener)
     }
 

@@ -11,7 +11,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "1.0.4"
+        versionName = "1.0.5"
         buildConfigField("String", "API_BASE_URL", "\"https://test.cargomeet.com/\"")
         buildConfigField("boolean", "ENABLE_HTTP_LOGS", "true")
 
@@ -54,6 +54,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:$media3_version")
     implementation("androidx.media3:media3-session:$media3_version")
     implementation("androidx.media3:media3-ui:$media3_version")
+    implementation("androidx.media3:media3-datasource-okhttp:$media3_version")
     
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)

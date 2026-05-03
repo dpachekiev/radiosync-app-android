@@ -7,14 +7,18 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
-import com.radiosync.BuildConfig
 
+/**
+ * El [dataSourceFactory] DEBE provenir de `RetrofitClient.createPlayerHttpDataSourceFactory(...)`
+ * para que el player herede el flujo de auth (token dinámico + refresh en 401) de OkHttp. No
+ * inyectar tokens estáticos aquí.
+ */
 class PlayerController(
     context: Context,
-    accessToken: String?
+    dataSourceFactory: DataSource.Factory
 ) {
     data class DebugInfo(
         val liveWindow: String,
@@ -27,17 +31,7 @@ class PlayerController(
     private val player: ExoPlayer
 
     init {
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setUserAgent("AudioSyncApp/${BuildConfig.VERSION_NAME}")
-
-        if (accessToken != null) {
-            httpDataSourceFactory.setDefaultRequestProperties(
-                mapOf("Authorization" to "Bearer $accessToken")
-            )
-        }
-
-        val hlsMediaSourceFactory = HlsMediaSource.Factory(httpDataSourceFactory)
+        val hlsMediaSourceFactory = HlsMediaSource.Factory(dataSourceFactory)
             .setAllowChunklessPreparation(false)
 
         player = ExoPlayer.Builder(context)
