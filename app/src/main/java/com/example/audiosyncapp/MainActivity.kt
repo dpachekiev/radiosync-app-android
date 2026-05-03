@@ -72,6 +72,7 @@ class MainActivity : AppCompatActivity() {
             updateStatus()
             btnPlay.text = if (isPlaying) "PAUSE" else "PLAY"
             if (isPlaying) {
+                syncCurrentDelayFromPlayer()
                 handler.post(updateLiveOffsetRunnable)
             } else {
                 handler.removeCallbacks(updateLiveOffsetRunnable)
@@ -222,6 +223,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateStatus() {
         statusText.text = playerController.statusText()
+    }
+
+    /**
+     * Reconcilia [currentDelayMs] con el retraso real tras eventos como reanudar tras una pausa.
+     * Solo se invoca desde [Player.Listener.onIsPlayingChanged], no desde runnables periódicos.
+     */
+    private fun syncCurrentDelayFromPlayer() {
+        if (!playerController.isCurrentMediaItemLive()) return
+        if (playerController.playbackState() != Player.STATE_READY) return
+        val measured = playerController.getMeasuredLiveDelayMs() ?: return
+        val clamped = measured.coerceIn(0L, maxDelayMs)
+        if (clamped != currentDelayMs) {
+            currentDelayMs = clamped
+            updateSyncUI()
+        }
     }
 
     private fun updateSyncUI() {

@@ -81,8 +81,9 @@ class PlayerController(
     }
 
     /**
-     * Solo para logging / diagnóstico. No usar como fuente de verdad del delay en la UI.
-     * Si [Player.getCurrentLiveOffset] es [C.TIME_UNSET], estima con la ventana de timeline.
+     * Estimación del retraso respecto al live para **logs y diagnóstico** (incluye
+     * [Player.getCurrentLiveOffset] cuando está definido). No sustituye a [getMeasuredLiveDelayMs]
+     * para reconciliar la UI con [seekToDelay], porque puede usar una definición distinta del borde.
      */
     fun getLiveDelayMs(): Long {
         val officialOffset = player.currentLiveOffset
@@ -99,6 +100,20 @@ class PlayerController(
         } else {
             0L
         }
+    }
+
+    /**
+     * Retraso real como `(liveEdge - currentPosition)` usando el mismo [resolveLiveEdgeMs] que
+     * [seekToDelay]. Pensado para **muestreos puntuales** (p. ej. al reanudar), no como bucle que
+     * gobierne la UI. `null` si no hay borde resoluble.
+     */
+    fun getMeasuredLiveDelayMs(): Long? {
+        if (!player.isCurrentMediaItemLive) return null
+        val edge = resolveLiveEdgeMs()
+        if (edge == C.TIME_UNSET) return null
+        val pos = player.currentPosition
+        val posMs = if (pos != C.TIME_UNSET) pos else 0L
+        return (edge - posMs).coerceAtLeast(0L)
     }
 
     /**
