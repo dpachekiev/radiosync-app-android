@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">Radiosync</string>
+    <string name="audio_source_pick_placeholder">Cargando fuentes…</string>
+    <string name="audio_source_pick_empty">Sin fuentes — pulsa para actualizar</string>
+    <string name="audio_source_sheet_title">SELECCIONAR FUENTE DE AUDIO</string>
+    <string name="audio_source_trigger_content_desc">Seleccionar fuente de audio</string>
+    <string name="audio_active_stream_content_desc">Emisora activa</string>
 </resources>

@@ -20,5 +20,5 @@ interface AuthApiService {
     suspend fun logout(): Response<Unit>
 
     @GET(ApiEndpoints.SOURCES_AVAILABLE)
-    suspend fun getSourcesAvailable(): Response<AuthResponse>
+    suspend fun getSourcesAvailable(): Response<SourcesAvailableResponse>
 }

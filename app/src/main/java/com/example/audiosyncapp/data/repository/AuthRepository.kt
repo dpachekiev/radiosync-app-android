@@ -63,20 +63,19 @@ class AuthRepository(
         }
     }
 
-    suspend fun getSourcesAvailable(): Result<AuthResponse> = withContext(Dispatchers.IO) {
+    suspend fun getSourcesAvailable(): Result<SourcesAvailableResponse> = withContext(Dispatchers.IO) {
         try {
             val response = apiService.getSourcesAvailable()
             if (response.isSuccessful) {
-                response.body()?.let {
-                    // Update streams in local storage if provided
-                    if (it.streams != null) {
-                        val accessToken = tokenManager.getAccessToken()
-                        val refreshToken = tokenManager.getRefreshToken()
-                        if (accessToken != null && refreshToken != null) {
-                            tokenManager.saveTokens(accessToken, refreshToken, it.streams)
+                response.body()?.let { body ->
+                    if (body.streams != null) {
+                        val access = body.accessToken ?: tokenManager.getAccessToken()
+                        val refresh = body.refreshToken ?: tokenManager.getRefreshToken()
+                        if (access != null && refresh != null) {
+                            tokenManager.saveTokens(access, refresh, body.streams)
                         }
                     }
-                    Result.success(it)
+                    Result.success(body)
                 } ?: Result.failure(Exception("Empty body"))
             } else {
                 Result.failure(Exception("Error fetching sources: ${response.code()}"))

@@ -1,5 +1,6 @@
 package com.example.audiosyncapp.data.model
 
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 
 data class RegisterRequest(
@@ -19,6 +20,7 @@ data class VerifyOtpRequest(
 )
 
 data class AudioSourceResponse(
+    @JsonAdapter(StringOrNumberAsStringDeserializer::class)
     val id: String,
     val name: String,
     val url: String? = null,
@@ -64,7 +66,18 @@ fun AudioSourceResponse.shouldSendSessionMetrics(): Boolean {
 data class AuthResponse(
     @SerializedName("access_token") val accessToken: String,
     @SerializedName("refresh_token") val refreshToken: String,
+    @SerializedName(value = "streams", alternate = ["sources"])
     val streams: List<AudioSourceResponse>? = null
+)
+
+/**
+ * GET [api/mobile/sourcesAvailable]: el backend puede omitir tokens o usar `sources` en lugar de `streams`.
+ */
+data class SourcesAvailableResponse(
+    @SerializedName(value = "streams", alternate = ["sources"])
+    val streams: List<AudioSourceResponse>? = null,
+    @SerializedName("access_token") val accessToken: String? = null,
+    @SerializedName("refresh_token") val refreshToken: String? = null,
 )
 
 data class RefreshRequest(

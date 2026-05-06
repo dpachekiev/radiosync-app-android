@@ -101,13 +101,25 @@
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent" />
 
-                <Spinner
+                <androidx.appcompat.widget.AppCompatSpinner
                     android:id="@+id/sourceSpinner"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:backgroundTint="@color/white"
-                    android:theme="@style/ThemeOverlay.AppCompat.Dark"
+                    android:background="@drawable/source_trigger_bg"
+                    android:contentDescription="@string/audio_source_trigger_content_desc"
+                    android:dropDownVerticalOffset="8dp"
+                    android:dropDownWidth="match_parent"
+                    android:listSelector="@android:color/transparent"
+                    android:minHeight="56dp"
+                    android:overlapAnchor="false"
+                    android:paddingStart="14dp"
+                    android:paddingTop="14dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp"
+                    android:popupBackground="@drawable/spinner_dropdown_popup_background"
+                    android:spinnerMode="dropdown"
+                    android:theme="@style/ThemeOverlay.RadioSync.RedAccent"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toBottomOf="@id/sourceTitle" />

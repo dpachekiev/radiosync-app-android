@@ -33,7 +33,7 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
 
     sealed class SessionStatus {
         object Loading : SessionStatus()
-        data class Success(val authResponse: AuthResponse) : SessionStatus()
+        object Success : SessionStatus()
         object Invalid : SessionStatus()
         /** Sin red / timeout; sesión local conservada. */
         data class NetworkUnavailable(val message: String) : SessionStatus()
@@ -70,7 +70,7 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
             val result = repository.getSourcesAvailable()
             
             result.onSuccess {
-                _sessionStatus.value = SessionStatus.Success(it)
+                _sessionStatus.value = SessionStatus.Success
             }.onFailure { e ->
                 when {
                     repository.getRefreshToken() == null ->

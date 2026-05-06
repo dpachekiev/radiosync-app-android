@@ -1,0 +1,8 @@
+<!-- SVG Optimizado para Web y Android (Vector Asset) -->
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="12" cy="12" r="2" fill="#DA291C"/>
+  <path d="M16.24 7.76C17.4277 8.94784 18.0946 10.5583 18.0946 12.2375C18.0946 13.9167 17.4277 15.5272 16.24 16.715" stroke="#DA291C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M7.76 16.715C6.57233 15.5272 5.90537 13.9167 5.90537 12.2375C5.90537 10.5583 6.57233 8.94784 7.76 7.76" stroke="#DA291C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M19.07 4.93C21.008 6.86821 22.0969 9.49635 22.0969 12.2365C22.0969 14.9767 21.008 17.6048 19.07 19.543" stroke="#DA291C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M4.93 19.543C2.99199 17.6048 1.90308 14.9767 1.90308 12.2365C1.90308 9.49635 2.99199 6.86821 4.93 4.93" stroke="#DA291C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

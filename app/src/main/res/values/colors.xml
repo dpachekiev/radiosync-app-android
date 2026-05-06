@@ -12,11 +12,15 @@
     <color name="card_bg">#101114</color>
     <color name="card_border">#25272c</color>
 
+    <color name="surface_deep">#FF0D0D0D</color>
+    <color name="text_soft">#EAEAEA</color>
+    <!-- Subtle ripple / hover on dark surfaces -->
+    <color name="red_press_overlay">#20DA291C</color>
+    <color name="red_selected_overlay">#35DA291C</color>
+    <color name="pick_sheet_border">#44DA291C</color>
+
     <color name="text_primary">#FFFFFF</color>
     <color name="text_secondary">#9DA3AE</color>
 
     <color name="live_green">#00FF41</color>
-
-    <!-- Compatibility Colors -->
-    <color name="purple_500">#FF6200EE</color>
 </resources>
