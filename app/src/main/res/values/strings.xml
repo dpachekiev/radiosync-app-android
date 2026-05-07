@@ -5,4 +5,6 @@
     <string name="audio_source_sheet_title">SELECCIONAR FUENTE DE AUDIO</string>
     <string name="audio_source_trigger_content_desc">Seleccionar fuente de audio</string>
     <string name="audio_active_stream_content_desc">Emisora activa</string>
+    <string name="notification_channel_playback_name">Reproducción</string>
+    <string name="notification_channel_playback_description">Audio en segundo plano</string>
 </resources>
