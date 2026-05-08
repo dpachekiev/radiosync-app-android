@@ -19,7 +19,8 @@ import androidx.media3.session.MediaSession
 import com.example.audiosyncapp.data.api.RetrofitClient
 import com.example.audiosyncapp.data.local.TokenManager
 import com.example.audiosyncapp.data.repository.SessionRepository
-import com.example.audiosyncapp.player.LiveStreamPlayer
+import com.example.audiosyncapp.player.HlsExoEngine
+import com.example.audiosyncapp.ui.playback.PlaybackUiMapper
 import com.example.audiosyncapp.session.SessionManager
 import com.radiosync.R
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +37,7 @@ private const val EXTRA_TO_STREAM_ID = "extra_to_stream_id"
 private const val EXTRA_SHOULD_TRACK_METRICS = "extra_should_track_metrics"
 
 /**
- * Servicio en primer plano con la única instancia de reproducción HLS ([LiveStreamPlayer])
+ * Servicio en primer plano con la única instancia de reproducción HLS ([HlsExoEngine])
  * y OkHttp autenticado vía [RetrofitClient.createPlayerHttpDataSourceFactory].
  */
 class AudioService : android.app.Service() {
@@ -45,7 +46,7 @@ class AudioService : android.app.Service() {
     private val serviceScope = CoroutineScope(serviceJob + Dispatchers.IO)
 
     private lateinit var tokenManager: TokenManager
-    private lateinit var liveStreamPlayer: LiveStreamPlayer
+    private lateinit var hlsExoEngine: HlsExoEngine
     private lateinit var sessionRepository: SessionRepository
     private lateinit var sessionManager: SessionManager
 
@@ -65,10 +66,10 @@ class AudioService : android.app.Service() {
         super.onCreate()
         tokenManager = TokenManager(applicationContext)
         val dataSourceFactory = RetrofitClient.createPlayerHttpDataSourceFactory(tokenManager)
-        liveStreamPlayer = LiveStreamPlayer(this, dataSourceFactory)
-        mediaSession = MediaSession.Builder(this, liveStreamPlayer.asPlayer()).build()
+        hlsExoEngine = HlsExoEngine(this, dataSourceFactory)
+        mediaSession = MediaSession.Builder(this, hlsExoEngine.asPlayer()).build()
 
-        liveStreamPlayer.addListener(notificationPlayerListener)
+        hlsExoEngine.addListener(notificationPlayerListener)
 
         val sessionService = RetrofitClient.createSessionService(tokenManager)
         val deviceId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown_device"
@@ -86,7 +87,7 @@ class AudioService : android.app.Service() {
                 val url = intent.getStringExtra(EXTRA_URL)
                 if (!url.isNullOrBlank()) {
                     startForegroundWithPlaybackNotification()
-                    liveStreamPlayer.prepareAndPlay(url)
+                    hlsExoEngine.prepareAndPlay(url)
                 }
             }
             ACTION_CHANGE_STREAM -> {
@@ -104,12 +105,12 @@ class AudioService : android.app.Service() {
     }
 
     override fun onDestroy() {
-        liveStreamPlayer.removeListener(notificationPlayerListener)
+        hlsExoEngine.removeListener(notificationPlayerListener)
         serviceJob.cancel()
         runBlocking { sessionManager.dispose() }
         mediaSession?.release()
         mediaSession = null
-        liveStreamPlayer.release()
+        hlsExoEngine.release()
         super.onDestroy()
     }
 
@@ -157,14 +158,19 @@ class AudioService : android.app.Service() {
         )
 
         val title = getString(R.string.app_name)
-        val text = liveStreamPlayer.statusText()
+        val phase =
+            PlaybackUiMapper.phaseFromPlayerState(
+                hlsExoEngine.playbackState(),
+                hlsExoEngine.isPlaying(),
+            )
+        val text = PlaybackUiMapper.notificationContentText(phase)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_small)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openApp)
-            .setOngoing(liveStreamPlayer.isPlaying() || liveStreamPlayer.playbackState() == Player.STATE_BUFFERING)
+            .setOngoing(hlsExoEngine.isPlaying() || hlsExoEngine.playbackState() == Player.STATE_BUFFERING)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -172,7 +178,7 @@ class AudioService : android.app.Service() {
     }
 
     inner class PlaybackBinder : Binder() {
-        fun getLiveStreamPlayer(): LiveStreamPlayer = this@AudioService.liveStreamPlayer
+        fun getHlsExoEngine(): HlsExoEngine = this@AudioService.hlsExoEngine
     }
 
     companion object {

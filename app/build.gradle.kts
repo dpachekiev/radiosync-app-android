@@ -11,7 +11,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "1.0.8"
+        versionName = "1.0.9"
         buildConfigField("String", "API_BASE_URL", "\"https://test.cargomeet.com/\"")
         buildConfigField("boolean", "ENABLE_HTTP_LOGS", "true")
 
@@ -73,11 +73,13 @@ dependencies {
 
     // Lifecycle
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
 
     // Security
     implementation(libs.androidx.security.crypto)
 
     testImplementation(libs.junit)
+    testImplementation("androidx.media3:media3-common:1.5.1")
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

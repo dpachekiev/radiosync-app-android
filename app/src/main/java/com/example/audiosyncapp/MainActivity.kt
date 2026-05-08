@@ -8,10 +8,6 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.IBinder
-import android.os.Looper
-import android.util.Log
 import android.view.View
 import android.widget.AdapterView
 import android.widget.Button
@@ -20,26 +16,26 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.AppCompatSpinner
 import androidx.core.content.ContextCompat
-import androidx.media3.common.Player
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.audiosyncapp.data.api.RetrofitClient
 import com.example.audiosyncapp.data.local.TokenManager
 import com.example.audiosyncapp.data.repository.AuthRepository
-import com.example.audiosyncapp.player.LiveStreamPlayer
+import com.example.audiosyncapp.playback.IntentPlaybackSession
+import com.example.audiosyncapp.playback.PlaybackUiState
 import com.example.audiosyncapp.ui.auth.OtpActivity
 import com.example.audiosyncapp.ui.main.AudioSource
 import com.example.audiosyncapp.ui.main.MainViewModel
 import com.example.audiosyncapp.ui.main.MainViewModelFactory
+import com.example.audiosyncapp.ui.playback.PlaybackUiMapper
 import com.example.audiosyncapp.ui.widget.AudioSourceSpinnerAdapter
 import com.radiosync.BuildConfig
 import com.radiosync.R
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
-    private val tag = "AudioSync"
-    private val defaultDelayMs: Long = 5000L
-    private val maxDelayMs: Long = 10000L
-
-    private lateinit var liveStreamPlayer: LiveStreamPlayer
     private lateinit var statusText: TextView
     private lateinit var btnPlay: Button
     private lateinit var btnMinus: Button
@@ -54,12 +50,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvSeekableRange: TextView
     private lateinit var tvVersion: TextView
 
-    private var currentDelayMs: Long = defaultDelayMs
-    private var selectedSourceUrl: String = ""
-    private var initialSeekDone: Boolean = false
     private var suppressSpinnerSelectionFire: Boolean = false
-
-    private val handler = Handler(Looper.getMainLooper())
 
     private var cachedSources: List<AudioSource> = emptyList()
     private var selectedSourceIndex: Int = 0
@@ -68,69 +59,18 @@ class MainActivity : AppCompatActivity() {
         val tokenManager = TokenManager(this)
         val authService = RetrofitClient.createAuthenticatedService(tokenManager)
         val authRepository = AuthRepository(authService, tokenManager)
-        MainViewModelFactory(authRepository)
+        MainViewModelFactory(authRepository, IntentPlaybackSession(this))
     }
 
-    private val playbackConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            val binder = service as AudioService.PlaybackBinder
-            liveStreamPlayer = binder.getLiveStreamPlayer()
-            liveStreamPlayer.addListener(playerListener)
-            refreshSpinnerActiveSpeakerIcon()
-        }
-
-        override fun onServiceDisconnected(name: ComponentName?) {
-            // Servicio reiniciado por el sistema; volver a enlazar si la activity sigue visible.
-        }
-    }
-
-    private val playerListener = object : Player.Listener {
-        override fun onPlaybackStateChanged(state: Int) {
-            updateStatus()
-            refreshSpinnerActiveSpeakerIcon()
-            if (!::liveStreamPlayer.isInitialized) return
-            if (state == Player.STATE_READY && !initialSeekDone && liveStreamPlayer.isCurrentMediaItemLive()) {
-                initialSeekDone = true
-                liveStreamPlayer.seekToDelay(currentDelayMs)
+    private val playbackConnection =
+        object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: android.os.IBinder?) {
+                val binder = service as AudioService.PlaybackBinder
+                viewModel.attachPlaybackEngine(binder.getHlsExoEngine())
             }
+
+            override fun onServiceDisconnected(name: ComponentName?) = Unit
         }
-
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (!::liveStreamPlayer.isInitialized) return
-            updateStatus()
-            btnPlay.text = if (isPlaying) "PAUSE" else "PLAY"
-
-            handler.removeCallbacks(updateLiveOffsetRunnable)
-
-            if (isPlaying) {
-                syncCurrentDelayFromPlayer()
-                handler.post(updateLiveOffsetRunnable)
-            } else {
-                if (!liveStreamPlayer.playWhenReady() && liveStreamPlayer.playbackState() != Player.STATE_BUFFERING) {
-                    AudioService.stopSession(this@MainActivity)
-                }
-            }
-            refreshSpinnerActiveSpeakerIcon()
-        }
-
-        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-            Log.e(tag, "Player Error: ${error.message}", error)
-            statusText.text = "Error de reproducción"
-            refreshSpinnerActiveSpeakerIcon()
-        }
-    }
-
-    private val updateLiveOffsetRunnable = object : Runnable {
-        override fun run() {
-            if (!::liveStreamPlayer.isInitialized) return
-            if (liveStreamPlayer.isPlaying()) {
-                if (liveStreamPlayer.isCurrentMediaItemLive()) {
-                    updateDebugInfo()
-                }
-                handler.postDelayed(this, 1000)
-            }
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -140,9 +80,9 @@ class MainActivity : AppCompatActivity() {
         bindPlaybackService()
         setupObservers()
         setupListeners()
+        observePlaybackUi()
         tvVersion.text = "Versión: ${BuildConfig.VERSION_NAME}"
         viewModel.refreshSources()
-        updateSyncUI()
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -156,8 +96,44 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindPlaybackService() {
-        val intent = Intent(this, AudioService::class.java)
-        bindService(intent, playbackConnection, Context.BIND_AUTO_CREATE)
+        bindService(Intent(this, AudioService::class.java), playbackConnection, Context.BIND_AUTO_CREATE)
+    }
+
+    private fun observePlaybackUi() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.playbackUiState.collect { state ->
+                    renderPlaybackUi(state)
+                }
+            }
+        }
+    }
+
+    private fun renderPlaybackUi(state: PlaybackUiState) {
+        statusText.text = state.statusLabel
+        btnPlay.text = state.playButtonLabel
+        btnMinus.isEnabled = state.minusEnabled
+        btnPlus.isEnabled = state.plusEnabled
+        btnLive.isEnabled = state.liveEdgeButtonEnabled
+        listOf(btnMinus, btnPlus, btnLive).forEach { it.alpha = if (it.isEnabled) 1.0f else 0.5f }
+
+        sourceSpinnerAdapter.activePlaybackStreamId = state.activeStreamIdForIcon
+
+        val snap = state.debugSnapshot
+        if (snap != null) {
+            val lines = PlaybackUiMapper.formatDebugLines(snap)
+            tvLiveWindow.text = lines.liveWindow
+            tvDefaultPosition.text = lines.defaultPosition
+            tvPlaybackPosition.text = lines.playbackPosition
+            tvBufferedPosition.text = lines.bufferedPosition
+            tvSeekableRange.text = lines.seekableRange
+        } else {
+            tvLiveWindow.text = ""
+            tvDefaultPosition.text = ""
+            tvPlaybackPosition.text = ""
+            tvBufferedPosition.text = ""
+            tvSeekableRange.text = ""
+        }
     }
 
     private fun setupViews() {
@@ -191,86 +167,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        sourceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (suppressSpinnerSelectionFire) return
-                val selectedSource = parent?.getItemAtPosition(position) as? AudioSource ?: return
-                selectedSourceIndex = position
-                onAudioSourceChosenFromDropdown(selectedSource)
+        sourceSpinner.onItemSelectedListener =
+            object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (suppressSpinnerSelectionFire) return
+                    val selectedSource = parent?.getItemAtPosition(position) as? AudioSource ?: return
+                    selectedSourceIndex = position
+                    viewModel.onSpinnerSourceSelected(selectedSource)
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
             }
 
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-        }
-
         btnPlay.setOnClickListener {
-            if (!::liveStreamPlayer.isInitialized) return@setOnClickListener
             val selectedItem = cachedSources.getOrNull(selectedSourceIndex)
             if (selectedItem != null) {
-                if (liveStreamPlayer.playbackState() == Player.STATE_IDLE || selectedSourceUrl != selectedItem.url) {
-                    prepareNewSource(selectedItem)
-                } else {
-                    if (liveStreamPlayer.isPlaying()) {
-                        liveStreamPlayer.pause()
-                    } else {
-                        liveStreamPlayer.play()
-                        AudioService.changeStream(this, selectedItem.id, selectedItem.metricsEligible)
-                    }
-                }
+                viewModel.onPlayPauseClicked(selectedItem)
             } else {
                 viewModel.refreshSources()
             }
-            refreshSpinnerActiveSpeakerIcon()
         }
 
-        btnMinus.setOnClickListener {
-            if (!::liveStreamPlayer.isInitialized) return@setOnClickListener
-            val newDelay = (currentDelayMs + STEP_MS).coerceAtMost(maxDelayMs)
-            currentDelayMs = newDelay
-            liveStreamPlayer.seekToDelay(newDelay)
-            Log.d(tag, "BTN_MINUS → delay=${currentDelayMs}")
-            updateSyncUI()
-        }
-        btnPlus.setOnClickListener {
-            if (!::liveStreamPlayer.isInitialized) return@setOnClickListener
-            val newDelay = (currentDelayMs - STEP_MS).coerceAtLeast(0L)
-            currentDelayMs = newDelay
-            liveStreamPlayer.seekToDelay(newDelay)
-            Log.d(tag, "BTN_PLUS → delay=${currentDelayMs}")
-            updateSyncUI()
-        }
-        btnLive.setOnClickListener {
-            if (!::liveStreamPlayer.isInitialized) return@setOnClickListener
-            if (!liveStreamPlayer.isCurrentMediaItemLive()) return@setOnClickListener
-            currentDelayMs = 0L
-            liveStreamPlayer.seekToDelay(0L)
-            updateSyncUI()
-        }
-    }
-
-    private fun refreshSpinnerActiveSpeakerIcon() {
-        if (!::sourceSpinnerAdapter.isInitialized) return
-        val audible = audiblePlaybackForSpeakerIcon()
-        val id =
-            if (audible && selectedSourceUrl.isNotEmpty()) {
-                cachedSources.firstOrNull { it.url == selectedSourceUrl }?.id.orEmpty()
-            } else {
-                ""
-            }
-        sourceSpinnerAdapter.activePlaybackStreamId = id
-    }
-
-    private fun audiblePlaybackForSpeakerIcon(): Boolean {
-        if (!::liveStreamPlayer.isInitialized || selectedSourceUrl.isEmpty()) return false
-        val state = liveStreamPlayer.playbackState()
-        return liveStreamPlayer.isPlaying() ||
-            state == Player.STATE_BUFFERING ||
-            (liveStreamPlayer.playWhenReady() && state != Player.STATE_IDLE)
-    }
-
-    private fun onAudioSourceChosenFromDropdown(source: AudioSource) {
-        if (selectedSourceUrl != source.url && selectedSourceUrl.isNotEmpty()) {
-            prepareNewSource(source)
-        }
+        btnMinus.setOnClickListener { viewModel.onDelayMinus() }
+        btnPlus.setOnClickListener { viewModel.onDelayPlus() }
+        btnLive.setOnClickListener { viewModel.onLiveEdgeClicked() }
     }
 
     private fun bindAudioSources(audioSources: List<AudioSource>) {
@@ -279,18 +199,19 @@ class MainActivity : AppCompatActivity() {
             audioSources.isEmpty() -> {
                 sourceSpinnerAdapter.submit(emptyList())
                 sourceSpinner.isEnabled = false
-                refreshSpinnerActiveSpeakerIcon()
             }
 
             else -> {
                 sourceSpinner.isEnabled = true
                 sourceSpinnerAdapter.submit(audioSources)
-                val matchIndex = audioSources.indexOfFirst { it.url == selectedSourceUrl }
-                selectedSourceIndex = if (selectedSourceUrl.isNotEmpty() && matchIndex >= 0) {
-                    matchIndex
-                } else {
-                    0
-                }
+                val selectedUrl = viewModel.playbackUiState.value.selectedSourceUrl
+                val matchIndex = audioSources.indexOfFirst { it.url == selectedUrl }
+                selectedSourceIndex =
+                    if (selectedUrl.isNotEmpty() && matchIndex >= 0) {
+                        matchIndex
+                    } else {
+                        0
+                    }
                 suppressSpinnerSelectionFire = true
                 try {
                     val last = sourceSpinnerAdapter.count - 1
@@ -300,84 +221,17 @@ class MainActivity : AppCompatActivity() {
                 } finally {
                     sourceSpinner.post { suppressSpinnerSelectionFire = false }
                 }
-                refreshSpinnerActiveSpeakerIcon()
             }
         }
-    }
-
-    private fun prepareNewSource(source: AudioSource) {
-        if (source.url.isEmpty()) return
-        initialSeekDone = false
-        selectedSourceUrl = source.url
-        currentDelayMs = defaultDelayMs
-        selectedSourceIndex = cachedSources.indexOfFirst { it.url == source.url }.coerceAtLeast(0).let {
-            if (cachedSources.isNotEmpty()) it.coerceAtMost(cachedSources.lastIndex) else 0
-        }
-        suppressSpinnerSelectionFire = true
-        try {
-            val last = sourceSpinnerAdapter.count - 1
-            if (last >= 0) {
-                sourceSpinner.setSelection(selectedSourceIndex.coerceIn(0, last), false)
-            }
-        } finally {
-            sourceSpinner.post { suppressSpinnerSelectionFire = false }
-        }
-        updateSyncUI()
-        AudioService.prepareAndPlayForeground(this, source.url)
-        AudioService.changeStream(this, source.id, source.metricsEligible)
-        statusText.text = "Iniciando..."
-        refreshSpinnerActiveSpeakerIcon()
-    }
-
-    private fun updateStatus() {
-        if (!::liveStreamPlayer.isInitialized) return
-        statusText.text = liveStreamPlayer.statusText()
-    }
-
-    private fun syncCurrentDelayFromPlayer() {
-        if (!::liveStreamPlayer.isInitialized) return
-        if (!liveStreamPlayer.isCurrentMediaItemLive()) return
-        if (liveStreamPlayer.playbackState() != Player.STATE_READY) return
-        val measured = liveStreamPlayer.getMeasuredLiveDelayMs() ?: return
-        val clamped = measured.coerceIn(0L, maxDelayMs)
-        if (clamped != currentDelayMs) {
-            currentDelayMs = clamped
-            updateSyncUI()
-        }
-    }
-
-    private fun updateSyncUI() {
-        if (!::liveStreamPlayer.isInitialized) return
-        btnMinus.isEnabled = currentDelayMs < maxDelayMs
-        btnPlus.isEnabled = currentDelayMs > 0
-        btnLive.isEnabled = currentDelayMs > 0 && liveStreamPlayer.isCurrentMediaItemLive()
-        listOf(btnMinus, btnPlus, btnLive).forEach { it.alpha = if (it.isEnabled) 1.0f else 0.5f }
-    }
-
-    private fun updateDebugInfo() {
-        if (!::liveStreamPlayer.isInitialized) return
-        val info = liveStreamPlayer.getDebugInfo() ?: return
-        tvLiveWindow.text = info.liveWindow
-        tvDefaultPosition.text = info.defaultPosition
-        tvPlaybackPosition.text = info.playbackPosition
-        tvBufferedPosition.text = info.bufferedPosition
-        tvSeekableRange.text = info.seekableRange
     }
 
     override fun onDestroy() {
-        super.onDestroy()
-        handler.removeCallbacksAndMessages(null)
-        if (::liveStreamPlayer.isInitialized) {
-            liveStreamPlayer.removeListener(playerListener)
-        }
+        viewModel.detachPlaybackEngine()
         try {
             unbindService(playbackConnection)
         } catch (_: IllegalArgumentException) {
-            // Ya no enlazado
+            // Not bound
         }
-    }
-
-    companion object {
-        private const val STEP_MS = 250L
+        super.onDestroy()
     }
 }
